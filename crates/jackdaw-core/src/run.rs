@@ -660,31 +660,44 @@ impl Game {
 
     /// [`Game::build_deck`] from a [`DeckTemplate`]: the same shuffle of the sorted cards, the
     /// same sort ids.
+    ///
+    /// The cards are copied in one go in sorted order and stay there in the arena; the deck's
+    /// list of slots takes the shuffle.
     fn deal_deck_template(&mut self, t: &DeckTemplate) {
         let n = t.cards.len();
-        let mut order: Vec<usize> = (0..n).collect();
+        let mut order: Vec<u32> = (0..n as u32).collect();
         crate::rng::shuffle(&mut order, self.gs.rng.seed("shuffle"));
         let first = self.gs.sim.next_sort_id;
         self.gs.sim.next_sort_id += n as u32;
-        let mut deck: Vec<Card> = Vec::with_capacity(n);
-        for &k in &order {
-            let mut card = t.cards[k];
+        let mut cards = t.cards.clone();
+        for (k, card) in cards.iter_mut().enumerate() {
             card.sort_id = first + k as u32;
-            deck.push(card);
         }
-        self.finish_deck(deck);
+        self.mark_deck_used(&cards);
+        debug_assert!(
+            self.gs.areas.deck().is_empty(),
+            "a new run's deck starts empty"
+        );
+        self.gs.areas.set_ordered(AreaId::Deck, cards, &order);
+        self.gs.starting_deck_size = self.playing_card_count() as f64;
     }
 
-    /// The new deck in place: set_ability's `used_jokers` marks, once per center (no deck card
-    /// is a To Do List), and the starting deck size.
-    fn finish_deck(&mut self, deck: Vec<Card>) {
+    /// set_ability's `used_jokers` marks of the deck's cards, once per center (no deck card is
+    /// a To Do List).
+    fn mark_deck_used(&mut self, deck: &[Card]) {
         let mut marked = crate::state::CenterBits::default();
-        for c in &deck {
+        for c in deck {
             if !marked.contains(c.center) {
                 marked.insert(c.center);
                 self.mark_used(c.center);
             }
         }
+    }
+
+    /// The new deck in place: set_ability's `used_jokers` marks, once per center (no deck card
+    /// is a To Do List), and the starting deck size.
+    fn finish_deck(&mut self, deck: Vec<Card>) {
+        self.mark_deck_used(&deck);
         debug_assert!(
             self.gs.areas.deck().is_empty(),
             "a new run's deck starts empty"

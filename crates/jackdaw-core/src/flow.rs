@@ -40,7 +40,25 @@ impl Game {
 
     /// `CardArea:parse_highlighted()` (cardarea.lua:162-185): only the blind's `triggered`
     /// flag is gameplay state here (`debuff_hand` in check mode).
+    ///
+    /// Only a blind that reads the hand (a `debuff.hand`, The Eye, The Mouth, The Arm, The Ox)
+    /// needs it evaluated. For any other the check sees the card count alone, and a hand is
+    /// found exactly when a card is highlighted (High Card), so the evaluation is skipped.
     pub(crate) fn parse_highlighted(&mut self) {
+        if !self.blind_reads_hand() {
+            let areas = &self.gs.areas;
+            let n = self
+                .rt
+                .highlighted
+                .iter()
+                .filter(|&&id| areas.card(id).is_some())
+                .count();
+            if n > 0 {
+                let none = crate::hand_eval::PokerHands::default();
+                self.blind_debuff_hand(n, &none, crate::hand_eval::HandType::HighCard, true);
+            }
+            return;
+        }
         let areas = &self.gs.areas;
         let cards = self.eval_cards(self.rt.highlighted.iter().filter_map(|&id| areas.card(id)));
         let info = get_poker_hand_info(&cards, self.eval_flags());

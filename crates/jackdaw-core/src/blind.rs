@@ -254,6 +254,22 @@ impl Game {
         self.set_debuff_at(area, i, false);
     }
 
+    /// [`Game::blind_debuff_hand`] looks at the hand played (its poker hands or hand type),
+    /// not just its card count: an active blind with a `debuff.hand` or one of the blinds that
+    /// judge the hand type.
+    pub(crate) fn blind_reads_hand(&self) -> bool {
+        match &self.gs.blind {
+            Some(b) if !b.disabled => {
+                jackdaw_data::lookup(self.blind_debuff(), "hand").is_some()
+                    || matches!(
+                        self.blind_name(),
+                        "The Eye" | "The Mouth" | "The Arm" | "The Ox"
+                    )
+            }
+            _ => false,
+        }
+    }
+
     /// `Blind:debuff_hand(cards, hand, handname, check)` (blind.lua:519-570). `cards` is the
     /// number of cards in the hand.
     pub(crate) fn blind_debuff_hand(

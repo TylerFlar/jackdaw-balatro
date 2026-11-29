@@ -699,6 +699,30 @@ impl Areas {
     /// deck) the vector becomes the arena, so the cards don't move.
     pub fn set(&mut self, id: AreaId, cards: Vec<Card>) {
         if self.home.iter().all(|&h| h == FREE) {
+            let n = cards.len() as u32;
+            self.set_arena(id, cards, |list| list.extend(0..n));
+            return;
+        }
+        self.clear(id);
+        for c in cards {
+            self.push(id, c);
+        }
+    }
+
+    /// Fill the empty areas with area `id` holding `cards` in the order `order` (position `k`
+    /// holds `cards[order[k]]`, each index once): the cards go into the arena as they are, in
+    /// one move, and only the slots take the order.
+    pub fn set_ordered(&mut self, id: AreaId, cards: Vec<Card>, order: &[u32]) {
+        debug_assert!(
+            self.home.iter().all(|&h| h == FREE),
+            "the areas start empty"
+        );
+        debug_assert_eq!(cards.len(), order.len());
+        self.set_arena(id, cards, |list| list.extend_from_slice(order));
+    }
+
+    fn set_arena(&mut self, id: AreaId, cards: Vec<Card>, fill: impl FnOnce(&mut Vec<u32>)) {
+        {
             let n = cards.len();
             self.cards = cards;
             self.home.clear();
@@ -707,7 +731,7 @@ impl Areas {
             for l in &mut self.lists {
                 l.clear();
             }
-            self.lists[id as usize].extend(0..n as u32);
+            fill(&mut self.lists[id as usize]);
             self.by_sort.clear();
             let top = self.cards.iter().map(|c| c.sort_id as usize + 1).max();
             // Room for the sort ids of the cards a run makes later.
@@ -722,11 +746,6 @@ impl Areas {
                 );
                 *s = slot as u32;
             }
-            return;
-        }
-        self.clear(id);
-        for c in cards {
-            self.push(id, c);
         }
     }
 

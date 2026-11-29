@@ -102,21 +102,27 @@ fn main() {
     let mut mask = vec![0u8; MAX_ACTIONS];
     let (mut episodes, mut checksum, mut best_ante) = (0u64, 0f64, 0f64);
     let start = Instant::now();
+    // Time inside the env (reset, step, observation, mask), leaving out the policy.
+    let mut env_time = std::time::Duration::ZERO;
     for step in 0..steps {
+        let t = Instant::now();
         if env.ended() {
             episodes += 1;
             best_ante = best_ante.max(env.max_ante);
             env.reset(&spec(episodes), None).unwrap();
         }
+        env_time += t.elapsed();
         let i = if deep {
             heuristic(&env, &mut pick)
         } else {
             pick.below(env.table().len() as u64) as usize
         };
+        let t = Instant::now();
         let (r, _) = env.step_or_cut(i).unwrap();
-        checksum += r.reward;
         env.write_obs(&mut obs);
         env.write_action_mask(&mut mask);
+        env_time += t.elapsed();
+        checksum += r.reward;
         checksum += f64::from(obs[0]) + f64::from(mask[0]);
         if verify {
             r.reward.to_bits().hash(&mut hasher);
@@ -135,8 +141,9 @@ fn main() {
     }
     let secs = start.elapsed().as_secs_f64();
     println!(
-        "{steps} steps, {episodes} episodes (best ante {best_ante}) in {secs:.3} s: {:.0} steps/s ({:.3} us/step), checksum {checksum}",
+        "{steps} steps, {episodes} episodes (best ante {best_ante}) in {secs:.3} s: {:.0} steps/s ({:.3} us/step), env only {:.0} steps/s, checksum {checksum}",
         steps as f64 / secs,
-        secs * 1e6 / steps as f64
+        secs * 1e6 / steps as f64,
+        steps as f64 / env_time.as_secs_f64()
     );
 }
