@@ -121,8 +121,8 @@ fn ceremonial_dagger(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     }
 }
 
-/// Ceremonial Dagger's event: `joker_buffer = 0`, `mult += 2 * sell_cost` of the sliced joker,
-/// then its `start_dissolve` (which queues its removal).
+/// Ceremonial Dagger's event: `joker_buffer = 0`, `mult += 2 * sell_cost` of the sliced joker.
+/// `new_round_body` queues the removal its `start_dissolve` starts.
 fn dagger_slice(g: &mut Game, id: u32, sliced: f64) {
     let sliced = sliced as u32;
     g.rt.joker_buffer = 0.0;
@@ -130,12 +130,11 @@ fn dagger_slice(g: &mut Game, id: u32, sliced: f64) {
     if let Some(c) = g.gs.areas.card_mut(id) {
         c.ability.mult += sell * 2.0;
     }
-    g.queue(Event::RemoveCard(sliced));
 }
 
 /// Madness (card.lua:2503-2521): outside boss blinds it gains `extra` XMult and slices a random
-/// other joker (not Eternal, not already sliced; `'madness'`). The XMult scores through the
-/// main step's shared rule.
+/// other joker (not Eternal, not already sliced; `'madness'`), which `new_round_body` removes.
+/// The XMult scores through the main step's shared rule.
 fn madness(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     if ctx.kind != Kind::SettingBlind || ctx.blueprint > 0 || boss_blind(ctx) {
         return None;
@@ -159,8 +158,6 @@ fn madness(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     let victim = pool[crate::rng::element_index(pool.len(), seed)];
     if !g.source_sliced(id, ctx) {
         g.card_mut(victim).getting_sliced = true;
-        // An event that calls start_dissolve, which queues the removal.
-        g.dissolve_later(victim);
     }
     None
 }

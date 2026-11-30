@@ -113,6 +113,16 @@ impl Game {
             ctx.blind = blind;
             self.calculate_joker(id, &mut ctx);
         }
+        // A joker sliced above (Ceremonial Dagger, Madness) leaves by start_dissolve's
+        // non-blockable removal, 1.176 s after its slicer's event (card.lua:2170-2175). The state
+        // event waits behind the slicer's status text (0.9375 s, common_events.lua:859, 878, 898)
+        // and delay(0.4) (state_events.lua:338), so the removal, and the hand size it gives back,
+        // come before the deal.
+        for id in self.gs.areas.ids(AreaId::Jokers) {
+            if self.card(id).getting_sliced {
+                self.queue(Event::RemoveCard(id));
+            }
+        }
         self.queue(Event::NewRoundShuffle);
     }
 
