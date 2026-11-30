@@ -1,9 +1,24 @@
 # Changelog
 
-All notable changes to jackdaw. The version follows [semantic versioning](https://semver.org);
-while it is 0.x, a minor release (0.2 → 0.3) can break things, and a patch release only fixes them.
+All notable changes to jackdaw. The version follows [semantic versioning](https://semver.org): a
+major release (1.x → 2.0) can break things, a minor release (1.0 → 1.1) adds without breaking, and
+a patch release only fixes them.
 
 ## Unreleased
+
+## [1.0.0] - 2026-11-29
+
+The first stable release. The engine plays the same runs as 0.4.1, with the same observations,
+masks, action tables (action space 3), snapshots and state hashes: every run 0.4.1 plays, 1.0.0
+plays the same way, and every ended episode Jackdaw Arena publishes replays with it to its recorded
+final state.
+
+### Changed
+
+- **The version follows semantic versioning's stable rules.** A release that breaks something (an
+  action-version change, an observation change, a change to the Python or Rust API) bumps the
+  major version; one that adds without breaking bumps the minor version; one of fixes only bumps
+  the patch version. Until now, a 0.x minor release could break things.
 
 ## [0.4.1] - 2026-11-29
 
