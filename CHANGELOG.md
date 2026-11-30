@@ -5,6 +5,14 @@ while it is 0.x, a minor release (0.2 → 0.3) can break things, and a patch rel
 
 ## Unreleased
 
+## [0.4.1] - 2026-11-29
+
+The engine plays the same runs as 0.4.0, with the same observations, masks and action tables:
+nothing here reaches a snapshot, a state hash or the observation encoder, and every ended episode
+Jackdaw Arena publishes replays with it to its recorded final state. What changes is the player's
+view, in two places where the game shows more than it did, the game built from it, and a way for
+agents to fill in its hidden cards themselves.
+
 ### Added
 
 - **Filling in the hidden cards of a game built from the view** (#77). An agent that keeps its
