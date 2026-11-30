@@ -377,9 +377,10 @@ impl Game {
     }
 
     /// `copy_card(other, nil, nil, playing_card, strip_edition)` (common_events.lua:2156-2181):
-    /// a new card, with the next sort id, carrying `other`'s center, front, every ability entry,
-    /// edition (unless stripped), seal, debuff and pin. It is in no area yet; `area` is where it
-    /// goes, for its price.
+    /// a new card, with the next sort id, carrying `other`'s center, front, every ability entry
+    /// (`wheel_flipped` among them: Cryptid's copies of a card dealt face down join the hand face
+    /// up, and the deck view still counts them as remaining), edition (unless stripped), seal,
+    /// debuff and pin. It is in no area yet; `area` is where it goes, for its price.
     ///
     /// Lua builds it as a blank `c_base` card, then `set_ability(other's center)` (which marks
     /// `used_jokers` and draws a To Do List hand that the ability copy then overwrites) and a
@@ -395,6 +396,7 @@ impl Game {
             .base
             .map(|b| crate::card::set_base(None, b.front, false));
         card.ability = src.ability;
+        card.wheel_flipped = src.wheel_flipped;
         if !strip_edition {
             card.set_edition(src.edition.map(|e| e.kind), &cost);
         }

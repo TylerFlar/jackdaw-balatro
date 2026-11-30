@@ -211,6 +211,13 @@ A face-down card shows only its `id`, its place, `shape`, `sellable`, `shaking` 
 every other field is `null`, as the game shows its back and a `?` for its sell value. A Stone
 Card has no `front`, `suit` or `rank`.
 
+A face-down hand card the player has seen since it was dealt is the exception. A Tarot that
+changes cards (Strength, the suit and enhancement Tarots, Death) turns each one over before the
+change and back after it (card.lua:1108 and 1148), as Sigil and Ouija do the whole hand (1229
+and 1260): a face-down card shows its face, before and after, without leaving its place. The
+view shows it as a face-up card, with every field, still `face_down`, while it stays in the
+hand.
+
 - **`shape`**: the card's size, where it isn't the standard one: `"half"` (Half Joker, 1.7
   times shorter), `"photograph"` (Photograph, 1.2 times shorter), `"square"` (Square Joker) or
   `"wee"` (Wee Joker, 0.7 times the size); `null` for every other card (card.lua:237-257). The
@@ -240,26 +247,28 @@ Card has no `front`, `suit` or `rank`.
 | `hand`, `play`, `jokers`, `consumables` | cards, as above, every one of them (no cap at 8 or 5) |
 | `shop` | `jokers`, `vouchers`, `boosters` while the shop is open (in the shop, or in a pack opened there); else `null` |
 | `pack` | `kind`, `choices_remaining`, `cards` while a pack is open; else `null` |
-| `deck` | the deck view: every playing card, sorted by suit then rank, each with `key`, `front`, `suit`, `rank`, `edition`, `seal`, `perma_bonus` and `remaining`. No ids and no order |
+| `deck` | the deck view: every playing card, sorted by suit then rank, each with `key`, `front`, `suit`, `rank`, `edition`, `seal`, `perma_bonus` and `remaining`. A Stone Card sits at the end of its suit's row, as in the game: its `suit` shows, its `front` and `rank` are `null`. No ids and no order |
 | `deck_size`, `discard_size` | the draw pile's and the discard pile's sizes |
 | `last_score` | as `Game.last_score` |
 | `last_play` | with `record_scoring` on, the last hand's scoring as `last_play_json` gives it, its cards named by their view ids; else `null` |
 
 **The deck** is what the game's deck view shows (UI_definitions.lua:3233): every playing card,
 with `remaining` set for the cards still to draw and, as in the game, for the cards dealt face
-down this round, wherever they are now, until the boss that dealt them is disabled. So the cards
-a player can't place (in the draw pile, face down in the hand, discarded face down) count
-together, and the deck's order never shows.
+down this round, wherever they are now, until the boss that dealt them is disabled or the player
+sees them (a Tarot turns one over). So the cards a player can't place (in the draw pile, face
+down in the hand, discarded face down) count together, and the deck's order never shows. The
+game's quirks come along: Cryptid's copies of a card dealt face down join the hand face up, yet
+count as remaining (`copy_card` copies the card's `wheel_flipped`).
 
 **Not in the view**: the seed, the RNG state, the cards of shops, packs and vouchers not shown
 yet, sort ids, a card's play count. Non-finite numbers come as in snapshots (`{"$f": "inf"}`
 in the JSON; `float("inf")` from `player_view`).
 
 Two things the view reads aren't in snapshots, as in the game's own save: which cards were
-dealt face down, and which jokers shake. `Game.from_dict` makes the first up so that the view
-never shows more than the game would (the hand's face-down cards, and in a round that deals face
-down, the whole discard pile, count as remaining), and starts with no joker shaking. The ids
-start afresh there too.
+dealt face down (and not seen since), and which jokers shake. `Game.from_dict` makes the first
+up so that the view never shows more than the game would (the hand's face-down cards, seen or
+not, and in a round that deals face down, the whole discard pile, count as remaining), and
+starts with no joker shaking. The ids start afresh there too.
 
 ## A game from the view
 
@@ -293,13 +302,17 @@ code runs on the same kind of state in both places.
   back, stake and challenge, with what the view's vouchers and jokers do to them.
 - **Stand-ins**: the RNG and the seed (the shadow's, or a new run's of `seed`), the draw pile's
   order (the view gives it as a multiset), the cards dealt face down (taken from the cards the
-  deck view counts as remaining, and left face down; every draw sorts the hand, face-down cards
-  by what they hide, so each fits where it sits among the face-up ones, and sorting the game's
-  hand moves nothing a sort of the run's wouldn't), a Stone Card's rank and suit, play
-  counts, the Orbital Tag hands and the round's Idol, Mail-In Rebate, Ancient Joker and Castle
-  cards while nothing shows them, and the ante's voucher before its shop. An agent that reads
-  only what a player sees (no face-down card's identity, no deck order) reads no more than the
-  view.
+  deck view counts as remaining, and left face down), a Stone Card's rank (its suit shows in
+  the deck view; a Stone the shadow knows keeps both), play counts, the Orbital Tag hands and
+  the round's Idol, Mail-In Rebate, Ancient Joker and Castle cards while nothing shows them, and
+  the ante's voucher before its shop. An agent that reads only what a player sees (no face-down
+  card's identity, no deck order) reads no more than the view. A face-down card the player has
+  seen is the card the view shows.
+- **Face-down cards' places.** Every draw sorts the hand, face-down cards by what they hide, so
+  until the player moves a card a face-down card's place among the others shows its rank (or
+  suit) range: each stand-in fits where it sits, and sorting the game's hand moves nothing a
+  sort of the run's wouldn't. Once the player moves one (a move the shadow made too), the places
+  show nothing, and each card the shadow knows keeps its stand-in wherever it went.
 - **Amber Acorn** turns the jokers face down and shuffles them. Each face-down joker gets one
   of the shadow's that looks the same from the back: its size (`shape`), its sell button
   (`sellable`), whether it shakes. Those that look alike may trade places, as for a player.
