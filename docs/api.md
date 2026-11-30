@@ -352,7 +352,7 @@ it names, by id, to deck view entries:
 game = Game.from_player_view(view)
 for h in game.hidden_cards:                    # A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠: 20 cards fit each
     print(h["index"], len(h["fits"]), h["card"]["front"])
-guess = {h["id"]: my_pick(h["fits"]) for h in game.hidden_cards}
+guess = my_guess(game.hidden_cards)            # {id: one of its fits}, no card twice
 game = Game.from_player_view(view, fill=guess)
 game = tracker.update(view, fill=guess)        # the tracker's next games keep it
 game = env.view_game(fill=guess)               # and the env's (or ArenaEnv's)
