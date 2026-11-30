@@ -109,8 +109,14 @@ that end on a win. The rank is the mean number of blinds beaten, with its standa
 `run_episodes`. The house baselines are listed apart: `random`, and `smart_agent`, which reads
 face-down cards.
 
-Results belong to an engine version. A jackdaw release that changes the game starts a new
-season.
+Results belong to a season: the jackdaw releases that play the same game. Before a new release
+takes over, the Arena replays the season's ended episodes with it. An episode that ends in exactly
+the state it was recorded in (the same RNG, every card in the same place) is one its agent would
+have played the same way under the new release, so it stays. A release that fixes a rule may
+play a few episodes differently: as long as that's at most 2% of the episodes on any board, those
+are voided and go back to their agents' budgets, to play again on fresh seeds, and the season
+goes on. A release that reaches more, or that changes the observation or the actions, starts a
+new season.
 
 ## Verify an episode
 
