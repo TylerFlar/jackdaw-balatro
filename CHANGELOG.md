@@ -6,6 +6,15 @@ a patch release only fixes them.
 
 ## Unreleased
 
+## [1.1.0] - 2026-11-30
+
+The observations, masks, action tables (action space 3) and snapshot schema are 1.0.0's. One rule
+changes: a run where Ceremonial Dagger or Madness slices a joker that changes the hand size
+(Juggler, Troubadour, Turtle Bean, Merry Andy, Stuntman) deals that blind's first hand with the
+new hand size, as the game does, so it plays differently from 1.0.0 from there on, and a tape
+recorded with 1.0.0 through such a slice may not replay to its final state. Every other run plays
+as in 1.0.0.
+
 ### Added
 
 - **`Game.view` reads every top-level section of the snapshot** (#83): `game`, `run`,
