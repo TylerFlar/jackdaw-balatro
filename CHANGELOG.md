@@ -5,6 +5,23 @@ while it is 0.x, a minor release (0.2 → 0.3) can break things, and a patch rel
 
 ## Unreleased
 
+### Added
+
+- **Filling in the hidden cards of a game built from the view** (#77). An agent that keeps its
+  own idea of the face-down cards sets them: `Game.from_player_view(view, shadow, fill=...)`
+  sets the face-down cards it names, by their ids in the view, to the deck view entries it
+  gives, instead of stand-ins drawn at random, and the others get stand-ins around them.
+  `Game.hidden_cards` lists each face-down card the view hides, with what it can be as far as
+  the view says (`fits`: for `A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠` sorted by rank, the 20 remaining cards
+  between K♣ and 8♦) and what the game holds there. The fill is checked against the view: a
+  card the deck view doesn't count as remaining (or one more of it than it counts) raises
+  `ValueError`, and so, in a hand in the order its last draw or sort left, does a card out of
+  its place or one that leaves another face-down card nothing that fits.
+  `ViewTracker.update(view, fill=...)` and `BalatroGymnasiumEnv.view_game(fill=...)` take one
+  too, and their next games keep it. Without a fill nothing changes. In Rust:
+  `rebuild::from_player_view_filled`, `Fill` and `Rebuilt::hidden`
+  ([api](docs/api.md#filling-in-the-hidden-cards)).
+
 ### Fixed
 
 - **A face-down card a Tarot changes shows in the player view** (#75). A Tarot that changes

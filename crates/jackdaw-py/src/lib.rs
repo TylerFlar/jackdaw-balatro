@@ -56,6 +56,9 @@ struct Game {
     /// The playing cards `_step_tracked` steps destroyed since `from_player_view` built the
     /// game: the next rebuild brings back those the view shows still there.
     gone: Vec<jackdaw_core::card::Card>,
+    /// For a game built from a player view, the face-down cards the view hid
+    /// (`jackdaw_core::rebuild::Hidden`).
+    view_hidden: Vec<jackdaw_core::rebuild::Hidden>,
 }
 
 impl Game {
@@ -66,6 +69,7 @@ impl Game {
             mask: ActionMask::new(),
             view_ids: jackdaw_core::rebuild::ViewIds::new(),
             gone: Vec::new(),
+            view_hidden: Vec::new(),
         }
     }
 
@@ -653,27 +657,68 @@ impl Game {
     /// A game built from a player view (JSON text, ``jackdaw.player_view/1``): every field the
     /// player sees is the view's, and the hidden parts come from ``shadow`` (a game built from
     /// an earlier view of the run, stepped with the agent's actions since) or a new run, or are
-    /// stand-ins. ``seed`` gives it a new RNG and the draw pile a new order.
+    /// stand-ins. ``seed`` gives it a new RNG and the draw pile a new order. ``fill`` (JSON text,
+    /// an object of view ids to deck view entries) sets the face-down cards it names.
     /// (``jackdaw_core::rebuild``.)
     #[staticmethod]
-    #[pyo3(signature = (view, shadow=None, seed=None))]
+    #[pyo3(signature = (view, shadow=None, seed=None, fill=None))]
     fn from_player_view(
         view: &str,
         shadow: Option<PyRef<'_, Game>>,
         seed: Option<&str>,
+        fill: Option<&str>,
     ) -> PyResult<Self> {
         let value: serde_json::Value = serde_json::from_str(view)
             .map_err(|e| value_error(format!("player view: bad JSON: {e}")))?;
+        let fill: jackdaw_core::rebuild::Fill = match fill {
+            None => jackdaw_core::rebuild::Fill::new(),
+            Some(text) => {
+                let entries: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(text)
+                        .map_err(|e| value_error(format!("fill: bad JSON: {e}")))?;
+                entries
+                    .into_iter()
+                    .map(|(k, v)| {
+                        k.parse::<u64>()
+                            .map(|id| (id, v))
+                            .map_err(|_| value_error(format!("fill: {k:?} is not a card id")))
+                    })
+                    .collect::<PyResult<_>>()?
+            }
+        };
         let base = shadow.as_ref().map(|g| jackdaw_core::rebuild::Shadow {
             game: &g.inner,
             ids: &g.view_ids,
             gone: &g.gone,
         });
-        let rebuilt =
-            jackdaw_core::rebuild::from_player_view(&value, base, seed).map_err(value_error)?;
+        let rebuilt = jackdaw_core::rebuild::from_player_view_filled(&value, base, seed, &fill)
+            .map_err(value_error)?;
         let mut game = Game::wrap(rebuilt.game);
         game.view_ids = rebuilt.ids;
+        game.view_hidden = rebuilt.hidden;
         Ok(game)
+    }
+
+    /// For a game built from a player view, the face-down cards the view hid (JSON text): each
+    /// one's ``id``, ``area`` and ``index``, what it can be as far as the view says (``fits``,
+    /// deck view entries) and what the game holds there (``card``). ``[]`` for other games.
+    #[getter]
+    fn view_hidden(&self) -> String {
+        serde_json::Value::Array(
+            self.view_hidden
+                .iter()
+                .map(|h| {
+                    serde_json::json!({
+                        "id": h.id,
+                        "area": h.area.name(),
+                        "index": h.index,
+                        "fits": h.fits(),
+                        "card": h.card(),
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
     }
 
     /// For a game built from a player view: the sort id of each card the view named, by its id

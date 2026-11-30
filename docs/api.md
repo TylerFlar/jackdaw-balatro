@@ -338,6 +338,34 @@ it was. `reset()` starts another run; a view of a new run starts one too.
 `BalatroGymnasiumEnv.view_game()` and Jackdaw Arena's `ArenaEnv.view_game()` keep one for you,
 fed with the env's own steps.
 
+### Filling in the hidden cards
+
+An agent that keeps its own idea of the face-down cards (a guess, or a range it draws from)
+sets them itself rather than work around random stand-ins. `game.hidden_cards` lists each
+face-down card the view hides: its `id` in the view, `area` and `index`, `fits` (what it can
+be as far as the view says: the cards the deck view counts as remaining that no card showing
+its face is, which, while the hand is in the order its last draw or sort left, fit its place;
+deck view entries, one per card) and `card` (what the game holds there). `fill` sets the ones
+it names, by id, to deck view entries:
+
+```python
+game = Game.from_player_view(view)
+for h in game.hidden_cards:                    # A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠: 20 cards fit each
+    print(h["index"], len(h["fits"]), h["card"]["front"])
+guess = {h["id"]: my_pick(h["fits"]) for h in game.hidden_cards}
+game = Game.from_player_view(view, fill=guess)
+game = tracker.update(view, fill=guess)        # the tracker's next games keep it
+game = env.view_game(fill=guess)               # and the env's (or ArenaEnv's)
+```
+
+The fill is checked against the view, and `ValueError` names what it breaks: each card must
+be one the deck view counts as remaining (no more of one than it counts), and while the hand
+is in sort order, it must keep it in order and leave every other face-down card one that fits.
+The face-down cards it doesn't name get stand-ins around it. There is no "unknown" card: every
+rule that scores or reads a card needs its rank and suit, so a range is several games, one per
+fill. The draw pile's order, the cards discarded face down and Amber Acorn's jokers stay
+stand-ins (`seed` gives others).
+
 ## Building a state
 
 ```python

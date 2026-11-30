@@ -13,7 +13,9 @@ use jackdaw_core::area::AreaId;
 use jackdaw_core::card::{Card, EditionKind, Facing, Seal, center_by_key};
 use jackdaw_core::debug::{AddKey, AddSpec};
 use jackdaw_core::game::Game;
-use jackdaw_core::rebuild::{self, Shadow, ViewIds, from_player_view, same_view};
+use jackdaw_core::rebuild::{
+    self, Fill, Shadow, ViewIds, from_player_view, from_player_view_filled, same_view,
+};
 use jackdaw_core::run::RunSpec;
 use jackdaw_core::state::Phase;
 use serde_json::{Value, json};
@@ -794,4 +796,135 @@ fn a_stone_card_shows_its_suit_in_the_deck_view() {
     let rebuilt = tracker.update(&view);
     assert!(same_view(&rebuilt.player_view(KEY ^ 1), &view));
     assert_eq!(real_suits(&rebuilt), real_suits(&game));
+}
+
+// ---------------------------------------------------------------------------
+// An agent's own fill of the hidden cards (#77)
+// ---------------------------------------------------------------------------
+
+/// `A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠`, sorted by rank: the three face-down cards are three of the 20
+/// remaining cards between K♣ and 8♦, as `hidden` says. A fill sets the ones it names, and the
+/// others get stand-ins that fit around them; the game shows the same view.
+#[test]
+fn a_fill_sets_the_face_down_cards_it_names() {
+    let mut game = dealt("REPRO1");
+    deal_face_down(&mut game, &[2, 3, 4]);
+    let view = game.player_view(KEY);
+    let plain = from_player_view(&view, None, None).unwrap();
+    assert_eq!(plain.hidden.len(), 3);
+    for (h, i) in plain.hidden.iter().zip(2..) {
+        assert_eq!((h.area, h.index), (AreaId::Hand, i));
+        assert_eq!(h.id, view["hand"][i]["id"].as_u64().unwrap());
+        assert_eq!(h.fits().len(), 20);
+        assert!(h.fits().contains(&h.card()), "a stand-in that fits");
+    }
+    let fits = plain.hidden[0].fits();
+    let entry = |front: &str| {
+        fits.iter()
+            .find(|e| e["front"] == json!(front))
+            .unwrap()
+            .clone()
+    };
+    let fill: Fill = [
+        (plain.hidden[0].id, entry("H_Q")),
+        (plain.hidden[2].id, entry("S_9")),
+    ]
+    .into();
+    let filled = from_player_view_filled(&view, None, None, &fill).unwrap();
+    assert!(same_view(&filled.game.player_view(KEY ^ 1), &view));
+    let fronts: Vec<&str> = filled
+        .game
+        .gs
+        .areas
+        .hand()
+        .iter()
+        .skip(2)
+        .take(3)
+        .map(|c| c.base.unwrap().front.get().key)
+        .collect();
+    assert_eq!((fronts[0], fronts[2]), ("H_Q", "S_9"));
+    assert_eq!(filled.hidden[0].card(), entry("H_Q"));
+    assert_eq!(
+        filled.hidden[0].fits(),
+        fits,
+        "what fits is the view's, fill or not"
+    );
+    let keys: Vec<f64> = filled
+        .game
+        .gs
+        .areas
+        .hand()
+        .iter()
+        .map(|c| c.get_nominal(false))
+        .collect();
+    assert!(keys.windows(2).all(|w| w[0] > w[1]), "in order: {fronts:?}");
+    assert_eq!(filled.game.legal_actions(), game.legal_actions());
+}
+
+/// A fill the view rules out is refused: a card that isn't hidden, one the deck view doesn't
+/// count as remaining (or one more of it than it counts), one out of its place in a hand in
+/// order, one that leaves another face-down card nothing that fits. Once the player moved a
+/// card, the places show nothing, and any remaining card goes.
+#[test]
+fn a_fill_the_view_rules_out_is_refused() {
+    let mut game = dealt("REPRO1");
+    deal_face_down(&mut game, &[2, 3, 4]);
+    let view = game.player_view(KEY);
+    let hidden = from_player_view(&view, None, None).unwrap().hidden;
+    let fits = hidden[0].fits();
+    let entry = |front: &str| {
+        let mut e = view["deck"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["front"] == json!(front))
+            .unwrap()
+            .clone();
+        e.as_object_mut().unwrap().remove("remaining");
+        e
+    };
+    let refused = |fill: Fill, why: &str| {
+        let e = from_player_view_filled(&view, None, None, &fill).unwrap_err();
+        assert!(e.0.contains(why), "{e}");
+    };
+    let face_up = view["hand"][0]["id"].as_u64().unwrap();
+    refused([(face_up, fits[0].clone())].into(), "not a face-down card");
+    refused(
+        [(hidden[0].id, entry("D_A"))].into(),
+        "not a card the deck view",
+    );
+    refused(
+        [(hidden[0].id, entry("H_Q")), (hidden[1].id, entry("H_Q"))].into(),
+        "not a card the deck view",
+    );
+    refused([(hidden[0].id, entry("C_4"))].into(), "out of its place");
+    refused(
+        [(hidden[0].id, entry("S_9")), (hidden[1].id, entry("H_Q"))].into(),
+        "out of its place",
+    );
+    refused(
+        [(hidden[2].id, entry("S_Q"))].into(),
+        "no remaining card that fits",
+    );
+    // Moved, the places show nothing: a 4 goes anywhere.
+    let swap = Action::SwapHandRight(2);
+    let mut tracker = Tracker::default();
+    tracker.update(&view);
+    game.step(&swap).unwrap();
+    tracker.step(&swap);
+    let view = game.player_view(KEY);
+    let shadow = tracker.shadow.as_ref().unwrap();
+    let rebuilt = from_player_view_filled(
+        &view,
+        Some(Shadow {
+            game: shadow,
+            ids: &tracker.ids,
+            gone: &[],
+        }),
+        None,
+        &[(hidden[0].id, entry("C_4"))].into(),
+    )
+    .unwrap();
+    assert!(same_view(&rebuilt.game.player_view(KEY ^ 1), &view));
+    assert!(rebuilt.hidden.iter().all(|h| h.fits().len() > 20));
 }

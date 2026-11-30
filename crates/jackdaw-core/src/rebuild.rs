@@ -91,11 +91,48 @@ pub struct Shadow<'a> {
     pub gone: &'a [Card],
 }
 
-/// A game built from a view, and the sort id each card of the view got.
+/// What an agent sets of what a view hides ([`from_player_view_filled`]): for face-down cards
+/// the view hides, by their ids in the view, the card each one is, as the deck view's entry for
+/// it (`key`, `front`, a Stone's `suit`, `edition`, `seal`, `perma_bonus`; the entry's other
+/// keys, such as `rank` and `remaining`, are read past).
+pub type Fill = HashMap<u64, Value>;
+
+/// A game built from a view, the sort id each card of the view got, and the face-down cards the
+/// view hides.
 #[derive(Debug)]
 pub struct Rebuilt {
     pub game: Game,
     pub ids: ViewIds,
+    /// The face-down cards the view hides, in the hand's order.
+    pub hidden: Vec<Hidden>,
+}
+
+/// A face-down card a view hides, in the game built from it: what the view says it can be, and
+/// what the game holds there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hidden {
+    /// Its id in the view.
+    pub id: u64,
+    /// Where it is: the hand (or the play area), and its index there.
+    pub area: AreaId,
+    pub index: usize,
+    fits: Vec<Identity>,
+    card: Identity,
+}
+
+impl Hidden {
+    /// What it can be, as far as the view says: the cards the deck view counts as remaining
+    /// that none of the cards showing their face is, which, while the hand is in the order its
+    /// last draw or sort left, fit its place. One deck view entry per card (without
+    /// `remaining`), in the view's deck order.
+    pub fn fits(&self) -> Vec<Value> {
+        self.fits.iter().map(Identity::entry).collect()
+    }
+
+    /// What the game holds there, as a deck view entry: the fill's card, or a stand-in.
+    pub fn card(&self) -> Value {
+        self.card.entry()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -373,6 +410,20 @@ impl Identity {
         })
     }
 
+    /// The deck view's entry for a card that shows this (`remaining` aside).
+    fn entry(&self) -> Value {
+        let base = self.front.map(|f| crate::card::set_base(None, f, true));
+        serde_json::json!({
+            "key": self.center.key(),
+            "front": self.front.map(|f| f.get().key),
+            "suit": base.map(|b| b.suit).or(self.stone_suit).map(Suit::name),
+            "rank": base.map(|b| b.value.name()),
+            "edition": self.edition.map(EditionKind::name),
+            "seal": self.seal.map(Seal::name),
+            "perma_bonus": crate::snapshot::num(f64::from_bits(self.perma_bonus)),
+        })
+    }
+
     /// Whether a card showing `self` can be `other`: the same, or a Stone whose suit doesn't
     /// show and one of any suit.
     fn could_be(&self, other: &Identity) -> bool {
@@ -417,7 +468,7 @@ fn sort_key(id: &Identity, suit_sort: bool) -> f64 {
 
 /// A multiset of identities that keeps the order they first came in, so that walking it is
 /// deterministic.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Bag {
     counts: HashMap<Identity, usize>,
     order: Vec<Identity>,
@@ -515,6 +566,15 @@ impl Bag {
             k -= c;
         }
         unreachable!("an index within the cards that fit")
+    }
+
+    /// Every card left for which `ok` holds, one per card, in the order they came in.
+    fn cards_where(&self, ok: impl Fn(&Identity) -> bool) -> Vec<Identity> {
+        self.order
+            .iter()
+            .filter(|id| ok(id))
+            .flat_map(|id| std::iter::repeat_n(*id, self.counts[id]))
+            .collect()
     }
 
     /// Every card left, in the order they came in.
@@ -825,6 +885,28 @@ impl Builder<'_> {
             }
         }
         Ok(c)
+    }
+
+    /// The card a face-down card is, `id`: the base's card it knows the view's card by
+    /// (`known`), where that is `id`; else `id` under that card's sort id; else the base's card
+    /// that is `id` (from the draw pile, the discard pile or the hand), else a new one.
+    fn hidden_card(&mut self, id: &Identity, known: Option<Card>) -> Card {
+        match known {
+            // Its own stand-in, where it went.
+            Some(c) if Identity::of(&c, self.stone_suits) == *id => c,
+            // Another card under the same sort id.
+            Some(c) => {
+                self.made.push(c.sort_id);
+                self.playing_card(id, c.sort_id)
+            }
+            None => match self
+                .pool
+                .take_identity(id, &[AreaId::Deck, AreaId::Discard, AreaId::Hand])
+            {
+                Some((_, _, c)) => c,
+                None => self.new_playing_card(id),
+            },
+        }
     }
 
     /// The base's card `c` where the view shows a face-down card.
@@ -1228,8 +1310,9 @@ impl Builder<'_> {
 
     // -- playing cards --------------------------------------------------------------------
 
-    /// The hand, the play area, the discard pile and the draw pile.
-    fn playing(&mut self) -> Result<[Vec<Card>; 4]> {
+    /// The hand, the play area, the discard pile and the draw pile, and the face-down cards the
+    /// view hides, `fill` setting those it names.
+    fn playing(&mut self, fill: &Fill) -> Result<([Vec<Card>; 4], Vec<Hidden>)> {
         let v = self.view;
         let ss = self.stone_suits;
         let mut remaining = Bag::default();
@@ -1365,7 +1448,8 @@ impl Builder<'_> {
         // each run of them between the same neighbours' bounds, in order. Out of order, the
         // places show nothing: a card the base knows keeps its stand-in wherever it went.
         let suit_sort = self.gs.hand_sort == crate::state::HandSort::SuitDesc;
-        let keys: Vec<Option<f64>> = lists[0]
+        // The sort keys of the hand's cards that show their face.
+        let shown_keys: Vec<Option<f64>> = lists[0]
             .iter()
             .map(|vc| {
                 vc.face
@@ -1375,7 +1459,7 @@ impl Builder<'_> {
             })
             .collect::<Result<_>>()?;
         let in_order = |keys: &[f64]| keys.windows(2).all(|w| w[0] >= w[1]);
-        let shown: Vec<f64> = keys.iter().flatten().copied().collect();
+        let shown: Vec<f64> = shown_keys.iter().flatten().copied().collect();
         let base_hand: Vec<f64> = self
             .pool
             .base()
@@ -1384,8 +1468,8 @@ impl Builder<'_> {
             .collect();
         let sorted = in_order(&shown) && in_order(&base_hand);
         let any = (f64::NEG_INFINITY, f64::INFINITY);
-        // The keys a face-down hand card at `i` lies between: its nearest face-up neighbours'.
-        let bounds = |k: usize, i: usize| -> (f64, f64) {
+        // The keys a face-down hand card at `i` lies between: its nearest neighbours' in `keys`.
+        let bounds = |keys: &[Option<f64>], k: usize, i: usize| -> (f64, f64) {
             if k != 0 || !sorted {
                 return any;
             }
@@ -1397,6 +1481,98 @@ impl Builder<'_> {
             let k = sort_key(id, suit_sort);
             lo <= k && k <= hi
         };
+        // What the face-down cards can be, as far as the view says ([`Hidden::fits`]).
+        let open = remaining.clone();
+
+        // The agent's fill: each face-down card it names is the card it gives, one the deck
+        // view counts as remaining, and in a hand in order one that keeps it in order. It
+        // places the others as a face-up card would.
+        let mut keys = shown_keys.clone();
+        let mut filled: Vec<Option<Identity>> = vec![None; down.len()];
+        let mut named = fill
+            .keys()
+            .map(|&vid| {
+                down.iter()
+                    .position(|&(k, i)| lists[k][i].id == vid)
+                    .map(|j| (j, vid))
+                    .ok_or_else(|| {
+                        RebuildError(format!("fill[{vid}]: not a face-down card the view hides"))
+                    })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        named.sort_unstable();
+        for (j, vid) in named {
+            let p = format!("fill[{vid}]");
+            let id = Identity::of_entry(&fill[&vid], &p, ss)?;
+            if !remaining.take(&id) {
+                return err(format!(
+                    "{p}: {}, not a card the deck view counts as remaining (or more of them than \
+                     it counts)",
+                    id.entry()
+                ));
+            }
+            let (k, i) = down[j];
+            if k == 0 {
+                keys[i] = Some(sort_key(&id, suit_sort));
+            }
+            filled[j] = Some(id);
+        }
+        if sorted {
+            let mut last: Option<(f64, usize)> = None;
+            for (i, key) in keys.iter().enumerate() {
+                let Some(key) = *key else { continue };
+                if let Some((prev, at)) = last
+                    && key > prev
+                {
+                    // The cards that show their face are in order: one of the two is filled.
+                    let i = if shown_keys[i].is_none() { i } else { at };
+                    return err(format!(
+                        "fill[{}]: out of its place, in a hand in the order its last draw or \
+                         sort left",
+                        lists[0][i].id
+                    ));
+                }
+                last = Some((key, i));
+            }
+        }
+
+        // The other face-down cards, by runs between the same neighbours.
+        let mut runs: Vec<((f64, f64), Vec<usize>)> = Vec::new();
+        for j in (0..down.len()).filter(|&j| filled[j].is_none()) {
+            let (k, i) = down[j];
+            let place = bounds(&keys, k, i);
+            match runs.last_mut() {
+                Some((p, run)) if *p == place && down[run[0]].0 == k => run.push(j),
+                _ => runs.push((place, vec![j])),
+            }
+        }
+        // A fill leaves the others room: in hand order, each run takes the highest remaining
+        // cards that fit, leaving the lower ones to the runs below it.
+        if sorted && !fill.is_empty() {
+            let mut left = remaining.clone();
+            for (place, run) in &runs {
+                for &j in run {
+                    let top = left
+                        .cards_where(|id| fits(id, *place))
+                        .into_iter()
+                        .max_by(|a, b| sort_key(a, suit_sort).total_cmp(&sort_key(b, suit_sort)));
+                    match top {
+                        Some(id) => {
+                            left.take(&id);
+                        }
+                        None => {
+                            let (k, i) = down[j];
+                            return err(format!(
+                                "fill: leaves the face-down card {} no remaining card that \
+                                 fits its place",
+                                lists[k][i].id
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+
         // The base's card for each face-down card it knows by id.
         let known: Vec<Option<Card>> = down
             .iter()
@@ -1409,22 +1585,20 @@ impl Builder<'_> {
                     .filter(|c| c.base.is_some())
             })
             .collect();
-        // Each run of face-down cards between the same face-up neighbours takes its cards
-        // together: first the stand-ins it had that still fit, then remaining cards that fit, at
-        // random. In a sorted hand they go in order.
-        let mut start = 0;
-        while start < down.len() {
-            let (k0, i0) = down[start];
-            let place = bounds(k0, i0);
-            let mut end = start + 1;
-            while end < down.len() && down[end].0 == k0 && bounds(down[end].0, down[end].1) == place
-            {
-                end += 1;
+        for (j, id) in filled.iter().enumerate() {
+            if let Some(id) = id {
+                let (k, i) = down[j];
+                held[k][i] = Some(self.hidden_card(id, known[j]));
             }
-            let mut ids: Vec<Option<Identity>> = known[start..end]
+        }
+        // Each run takes its cards together: first the stand-ins it had that still fit, then
+        // remaining cards that fit, at random. In a sorted hand they go in order.
+        for (place, run) in runs {
+            let k0 = down[run[0]].0;
+            let mut ids: Vec<Option<Identity>> = run
                 .iter()
-                .map(|c| {
-                    let id = Identity::of(c.as_ref()?, ss);
+                .map(|&j| {
+                    let id = Identity::of(known[j].as_ref()?, ss);
                     (fits(&id, place) && remaining.take(&id)).then_some(id)
                 })
                 .collect();
@@ -1441,27 +1615,26 @@ impl Builder<'_> {
             if k0 == 0 && sorted {
                 ids.sort_by(|a, b| sort_key(b, suit_sort).total_cmp(&sort_key(a, suit_sort)));
             }
-            for (j, id) in (start..end).zip(ids) {
+            for (&j, id) in run.iter().zip(ids) {
                 let (k, i) = down[j];
-                held[k][i] = Some(match known[j] {
-                    // Its own stand-in, where it went.
-                    Some(c) if Identity::of(&c, ss) == id => c,
-                    // Another card under the same sort id.
-                    Some(c) => {
-                        self.made.push(c.sort_id);
-                        self.playing_card(&id, c.sort_id)
-                    }
-                    None => match self
-                        .pool
-                        .take_identity(&id, &[AreaId::Deck, AreaId::Discard, AreaId::Hand])
-                    {
-                        Some((_, _, c)) => c,
-                        None => self.new_playing_card(&id),
-                    },
-                });
+                held[k][i] = Some(self.hidden_card(&id, known[j]));
             }
-            start = end;
         }
+        // What the view hides, what it says each card can be, and what the game holds there.
+        let hidden: Vec<Hidden> = down
+            .iter()
+            .map(|&(k, i)| {
+                let place = bounds(&shown_keys, k, i);
+                let card = held[k][i].as_ref().expect("every face-down card built");
+                Hidden {
+                    id: lists[k][i].id,
+                    area: [AreaId::Hand, AreaId::Play][k],
+                    index: i,
+                    fits: open.cards_where(|id| fits(id, place)),
+                    card: Identity::of(card, ss),
+                }
+            })
+            .collect();
         let mut cards: [Vec<Card>; 2] = [Vec::new(), Vec::new()];
         for k in 0..2 {
             for (i, c) in held[k].iter().enumerate() {
@@ -1546,7 +1719,7 @@ impl Builder<'_> {
             c.wheel_flipped = false;
         }
         let [hand, play] = cards;
-        Ok([hand, play, discard, deck])
+        Ok(([hand, play, discard, deck], hidden))
     }
 
     // -- what the base's rolls left behind -------------------------------------------------
@@ -1781,6 +1954,20 @@ pub fn from_player_view(
     shadow: Option<Shadow<'_>>,
     seed: Option<&str>,
 ) -> Result<Rebuilt> {
+    from_player_view_filled(view, shadow, seed, &Fill::new())
+}
+
+/// [`from_player_view`], with the face-down cards `fill` names set to the cards it gives
+/// instead of stand-ins. Each must be a card the deck view counts as remaining (no more of one
+/// than it counts) and, while the hand is in the order its last draw or sort left, keep it in
+/// order. The face-down cards it doesn't name get stand-ins that fit around those it does.
+/// [`Rebuilt::hidden`] lists the face-down cards, what each can be, and what the game holds.
+pub fn from_player_view_filled(
+    view: &Value,
+    shadow: Option<Shadow<'_>>,
+    seed: Option<&str>,
+    fill: &Fill,
+) -> Result<Rebuilt> {
     let format = string(view, "format", "$")?;
     if format != FORMAT {
         return err(format!("$.format: {format:?}, not {FORMAT:?}"));
@@ -1848,7 +2035,7 @@ pub fn from_player_view(
     };
     b.scalars(&before)?;
     let others = b.non_playing()?;
-    let [hand, play, discard, deck] = b.playing()?;
+    let ([hand, play, discard, deck], hidden) = b.playing(fill)?;
     let mut areas = Areas::default();
     areas.set(AreaId::Deck, deck);
     areas.set(AreaId::Hand, hand);
@@ -1883,7 +2070,7 @@ pub fn from_player_view(
         }
     }
     game.trace.enabled = trace.enabled;
-    Ok(Rebuilt { game, ids })
+    Ok(Rebuilt { game, ids, hidden })
 }
 
 // ---------------------------------------------------------------------------
@@ -1927,5 +2114,16 @@ impl Game {
         seed: Option<&str>,
     ) -> Result<Rebuilt> {
         from_player_view(view, shadow, seed)
+    }
+
+    /// A game built from the player's view, with the hidden cards `fill` names set
+    /// ([`from_player_view_filled`]).
+    pub fn from_player_view_filled(
+        view: &Value,
+        shadow: Option<Shadow<'_>>,
+        seed: Option<&str>,
+        fill: &Fill,
+    ) -> Result<Rebuilt> {
+        from_player_view_filled(view, shadow, seed, fill)
     }
 }
