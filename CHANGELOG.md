@@ -5,6 +5,62 @@ while it is 0.x, a minor release (0.2 → 0.3) can break things, and a patch rel
 
 ## Unreleased
 
+## [0.4.1] - 2026-11-29
+
+The engine plays the same runs as 0.4.0, with the same observations, masks and action tables:
+nothing here reaches a snapshot, a state hash or the observation encoder, and every ended episode
+Jackdaw Arena publishes replays with it to its recorded final state. What changes is the player's
+view, in two places where the game shows more than it did, the game built from it, and a way for
+agents to fill in its hidden cards themselves.
+
+### Added
+
+- **Filling in the hidden cards of a game built from the view** (#77). An agent that keeps its
+  own idea of the face-down cards sets them: `Game.from_player_view(view, shadow, fill=...)`
+  sets the face-down cards it names, by their ids in the view, to the deck view entries it
+  gives, instead of stand-ins drawn at random, and the others get stand-ins around them.
+  `Game.hidden_cards` lists each face-down card the view hides, with what it can be as far as
+  the view says (`fits`: for `A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠` sorted by rank, the 20 remaining cards
+  between K♣ and 8♦) and what the game holds there. The fill is checked against the view: a
+  card the deck view doesn't count as remaining (or one more of it than it counts) raises
+  `ValueError`, and so, in a hand in the order its last draw or sort left, does a card out of
+  its place or one that leaves another face-down card nothing that fits.
+  `ViewTracker.update(view, fill=...)` and `BalatroGymnasiumEnv.view_game(fill=...)` take one
+  too, and their next games keep it. Without a fill nothing changes. In Rust:
+  `rebuild::from_player_view_filled`, `Fill` and `Rebuilt::hidden`
+  ([api](docs/api.md#filling-in-the-hidden-cards)).
+
+### Fixed
+
+- **A face-down card a Tarot changes shows in the player view** (#75). A Tarot that changes
+  cards (Strength, the suit and enhancement Tarots, Death) turns each one over before the change
+  and back after it (`Card:use_consumeable`, card.lua:1106-1109 and 1146-1149), as Sigil and
+  Ouija do the whole hand (1227-1230 and 1258-1261). A face-down card shows its face meanwhile,
+  without leaving its place, and its first flip clears `ability.wheel_flipped` (4119), so the
+  game's deck view counts it as seen. The engine left the flips out, since nothing between them
+  reads the card's facing, and with them those two effects: `player_view` kept the card hidden,
+  and its deck counted it as remaining, under its new face. Now the view shows the card with
+  every field, still `face_down`, while it stays in the hand; the deck counts it as seen; and
+  `Game.from_player_view` takes it as shown. Cryptid's copies of a card dealt face down carry its
+  `wheel_flipped`, as `copy_card` copies it (common_events.lua:2161-2167): they join the hand
+  face up and count as remaining, as in the game. None of it reaches a snapshot, the state hash,
+  the observation or the action masks.
+- **The player view's deck gives a Stone Card's suit** (#76). The game's deck view puts every card
+  in the row of its suit, a Stone Card's too, at the row's end (UI_definitions.lua:3245-3247):
+  its suit shows, its rank doesn't. `player_view` gave a Stone `suit: null` there; now it gives
+  its suit, with `front` and `rank` still `null`, and lists it at the end of its suit's cards.
+  `Game.from_player_view` keeps the suit, and a Stone the shadow knows keeps its rank too. A
+  Stone in the hand, whose face shows no suit, is one of the deck view's (the shadow's, where it
+  can be). A view from an earlier jackdaw, without the suits, builds as before.
+- **`Game.from_player_view` keeps a moved face-down card's stand-in** (#74). Every draw sorts the
+  hand, so a face-down card's place among the others shows its rank range, and the rebuild gave
+  each run of face-down cards stand-ins that fit, in sort order. It took the hand to be in order
+  whenever its face-up cards were, so after the player swapped two face-down cards, or moved one
+  past a face-up card, it sorted their stand-ins back: the rebuilt game undid the move, and an
+  agent planning on `view_game()` saw the same hand after every swap. A move shows in the
+  shadow, which made it too, so now the places count only while the shadow's hand is in order
+  as well. Otherwise each card the shadow knows keeps its stand-in wherever it went.
+
 ## [0.4.0] - 2026-11-27
 
 The engine plays the same runs as 0.3.2, with the same observations: every ended episode

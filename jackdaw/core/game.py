@@ -103,6 +103,7 @@ class Game:
         shadow: Game | None = None,
         *,
         seed: str | None = None,
+        fill: Mapping[int, Mapping[str, Any]] | None = None,
     ) -> Game:
         """A game built from a player view (:meth:`player_view`): every field the player sees
         is the view's, and the rest comes from ``shadow`` or is a stand-in. For an agent that
@@ -117,24 +118,49 @@ class Game:
         - **Stand-ins**: the RNG and the seed (the shadow's, or ``seed``'s), the draw pile's
           order (the view gives it as a multiset), face-down cards (taken from the cards the
           deck view counts as remaining, and left face down: read only what a player sees and
-          they show no more than the view), a Stone Card's rank and suit, play counts.
+          they show no more than the view), a Stone Card's rank, play counts. A face-down card
+          the player has seen (a Tarot turned it over) is the card the view shows.
         - **Sort ids** follow the view's card ids (:attr:`view_ids`): a card a player follows
           from one view to the next keeps its sort id.
 
         ``seed`` gives the game a new RNG and the draw pile a new order: rebuilds under several
         seeds are several guesses at what's hidden. The game's own :meth:`player_view` shows
-        what ``view`` shows, card ids aside (and ``last_play``: it never played that hand)."""
+        what ``view`` shows, card ids aside (and ``last_play``: it never played that hand).
+
+        ``fill`` sets face-down cards instead: by each card's id in the view, the card it is,
+        as a deck view entry (an entry of ``view["deck"]`` or of :attr:`hidden_cards`'
+        ``fits``). Each must be a card the deck view counts as remaining, no more of one than it
+        counts, and while the hand is in the order its last draw or sort left, keep it in order
+        and leave every other face-down card one that fits; else ``ValueError``. The face-down
+        cards it doesn't name get stand-ins around it."""
         try:
             text = json.dumps(view, allow_nan=False)
         except ValueError:  # a non-finite number, which JSON writes as {"$f": ...}
             text = json.dumps(_to_json(dict(view)))
-        return cls(_core.Game.from_player_view(text, None if shadow is None else shadow._g, seed))
+        fill_text = (
+            None if fill is None else json.dumps({str(int(k)): dict(v) for k, v in fill.items()})
+        )
+        return cls(
+            _core.Game.from_player_view(
+                text, None if shadow is None else shadow._g, seed, fill_text
+            )
+        )
 
     @property
     def view_ids(self) -> dict[int, int]:
         """For a game built from a player view, the sort id of each card the view named, by
         the card's id in the view (a copy and its steps keep them). Empty for other games."""
         return dict(self._g.view_ids)
+
+    @property
+    def hidden_cards(self) -> list[dict[str, Any]]:
+        """For a game built from a player view, the face-down cards the view hid, as it was
+        built: each one's ``id`` in the view, ``area`` (``"hand"``) and ``index``, ``fits``
+        (what it can be as far as the view says: the cards the deck view counts as remaining
+        that no card showing its face is, which, while the hand is in the order its last draw
+        or sort left, fit its place; deck view entries, one per card) and ``card`` (what the
+        game holds there: ``fill``'s card, or a stand-in). Empty for other games."""
+        return json.loads(self._g.view_hidden)
 
     def to_dict(self) -> dict[str, Any]:
         """The canonical snapshot (``jackdaw.snapshot/1``)."""

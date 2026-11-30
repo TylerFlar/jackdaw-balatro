@@ -97,7 +97,9 @@ Arena takes that freedom away:
    ```
 
    Steps by index leave the env no action to step the game with (the table is the server's),
-   so a planning agent takes factored steps.
+   so a planning agent takes factored steps. An agent with its own idea of the face-down cards
+   sets them with `view_game(fill=...)` (jackdaw 0.4.1 and later), checked against the view
+   ([Filling in the hidden cards](api#filling-in-the-hidden-cards)).
 
 ## The track
 

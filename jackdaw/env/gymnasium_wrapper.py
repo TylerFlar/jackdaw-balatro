@@ -28,7 +28,7 @@ import json
 import math
 import operator
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from itertools import combinations
 from typing import Any
@@ -497,7 +497,7 @@ class BalatroGymnasiumEnv(gymnasium.Env):
             return _from_json(json.loads(self._core.player_view()))
         return self._run().player_view(self._view_key)
 
-    def view_game(self) -> Game:
+    def view_game(self, fill: Mapping[int, Mapping[str, Any]] | None = None) -> Game:
         """The run as :meth:`player_view` shows it: a :class:`~jackdaw.core.Game` built from the
         view, its hidden parts stand-ins (:meth:`Game.from_player_view
         <jackdaw.core.Game.from_player_view>`), and kept across the episode with the env's own
@@ -506,11 +506,15 @@ class BalatroGymnasiumEnv(gymnasium.Env):
         view: an agent that plans on it runs the same code locally and on the Arena (the run
         itself, hidden cards and all, is :attr:`game`). A copy: step it as you like.
 
+        ``fill`` sets the face-down cards it names, by their ids in the view, to the deck view
+        entries it gives (``Game.from_player_view``): the game is built again with them, and the
+        games of the next states keep them. :attr:`Game.hidden_cards` lists what each can be.
+
         Once called, every later step of the env also rebuilds the game (about 0.2 ms)."""
         if self._view_tracker is None:
             self._view_tracker = ViewTracker()
-        if self._view_game is None:
-            self._view_game = self._view_tracker.update(self.player_view())
+        if self._view_game is None or fill is not None:
+            self._view_game = self._view_tracker.update(self.player_view(), fill=fill)
         return self._view_game.clone()
 
     def _tracked_step(

@@ -36,6 +36,15 @@ def _factored_parts(action: Any) -> tuple[int, int | None, list[int] | None] | N
     return int(t), None if e is None else int(e), None if cards is None else [int(c) for c in cards]
 
 
+def _builds(view: Mapping[str, Any], base: Game) -> bool:
+    """Whether ``view`` builds on ``base`` without a fill."""
+    try:
+        Game.from_player_view(view, base)
+    except ValueError:
+        return False
+    return True
+
+
 def engine_action(game: Game, action: Any) -> Any:
     """The engine action ``action`` stands for in ``game``: a factored action (``FactoredAction``,
     its mapping or ``(action_type, entity_target, card_target)``) as the environments read it
@@ -81,19 +90,27 @@ class ViewTracker:
         """Forget the run: the next :meth:`update` starts another."""
         self._game = self._shadow = None
 
-    def update(self, view: Mapping[str, Any]) -> Game:
+    def update(
+        self, view: Mapping[str, Any], fill: Mapping[int, Mapping[str, Any]] | None = None
+    ) -> Game:
         """The game for ``view``: what the view shows, and the rest from the last game, stepped
-        with the actions :meth:`step` gave since. A copy: step it as you like."""
+        with the actions :meth:`step` gave since. A copy: step it as you like.
+
+        ``fill`` sets the face-down cards it names (:meth:`Game.from_player_view`), and the
+        next games keep them, as they keep stand-ins. Update with the same view again to fill
+        its game otherwise."""
         base = self._shadow if self._shadow is not None else self._game
         if base is not None and int(view["game"]["round"]) < base.round:
             base = None  # a new run
         try:
-            game = Game.from_player_view(view, base, seed=self.seed if base is None else None)
+            game = Game.from_player_view(
+                view, base, seed=self.seed if base is None else None, fill=fill
+            )
         except ValueError:
-            if base is None:
-                raise
+            if base is None or (fill and _builds(view, base)):
+                raise  # not the shadow: the view, or the fill
             # The shadow is another run's.
-            game = Game.from_player_view(view, None, seed=self.seed)
+            game = Game.from_player_view(view, None, seed=self.seed, fill=fill)
         self._game, self._shadow = game, None
         return game.clone()
 

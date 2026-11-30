@@ -26,6 +26,7 @@ from jackdaw.engine.actions import (
     SelectBlind,
     SellCard,
     SortHand,
+    UseConsumable,
 )
 
 Snapshot = dict[str, Any]
@@ -215,6 +216,73 @@ def test_a_card_discarded_face_down_shows_nothing(boss: str) -> None:
     _boss(snap, boss)
     snap["areas"]["discard"].append(snap["areas"]["deck"].pop())
     _check_hidden(snap, _swaps(snap, "discard", -1))
+
+
+def _remaining(v: dict[str, Any]) -> Counter[tuple[str, str | None]]:
+    return Counter((e["key"], e["front"]) for e in v["deck"] if e["remaining"])
+
+
+@pytest.mark.parametrize(
+    ("tarot", "targets"),
+    [("c_strength", (2,)), ("c_empress", (2,)), ("c_moon", (2,)), ("c_death", (2, 3))],
+)
+def test_a_tarot_shows_the_face_down_card_it_changes(tarot: str, targets: tuple[int, ...]) -> None:
+    """A Tarot that changes cards turns each one over and back while it works (card.lua:1108
+    and 1148): the player sees a face-down card's face, follows it (its id stays), and the first
+    flip clears ``wheel_flipped`` (card.lua:4119), so the deck view counts it as seen (#75). The
+    face-down card it didn't change still shows nothing."""
+    snap = _dealt("PVIEW_TAROT").to_dict()
+    _boss(snap, "bl_house")
+    for i in (2, 6):
+        snap["areas"]["hand"][i]["facing"] = "back"
+    game = Game.from_dict(snap)
+    game.debug_add(tarot)
+    before = game.player_view(KEY)
+    game.step(UseConsumable(0, targets))
+    v = game.player_view(KEY)
+    card, shown = game.hand[2], v["hand"][2]
+    assert card.face_down and shown["face_down"]
+    assert shown["id"] == before["hand"][2]["id"]
+    assert (shown["key"], shown["front"], shown["suit"], shown["rank"]) == (
+        card.key,
+        card.front,
+        card.suit,
+        card.rank,
+    )
+    assert v["hand"][6]["face_down"] and v["hand"][6]["key"] is None
+    assert sum((_remaining(before) - _remaining(v)).values()) == 1
+    assert not _remaining(v) - _remaining(before)
+    # A snapshot doesn't keep what the player saw: its import hides every face-down card.
+    assert Game.from_dict(game.to_dict()).player_view(KEY)["hand"][2]["key"] is None
+
+
+def _rebased(snap: Snapshot, index: int, front: str) -> Snapshot:
+    """``snap`` with the deck card at ``index`` given the rank and suit of the deck's ``front``
+    card (its enhancement and the rest kept)."""
+    s = copy.deepcopy(snap)
+    like = next(c for c in s["areas"]["deck"] if c["front"] == front and c["center"] == "c_base")
+    s["areas"]["deck"][index]["front"] = like["front"]
+    s["areas"]["deck"][index]["base"] = copy.deepcopy(like["base"])
+    return s
+
+
+def test_a_stone_card_shows_its_suit_in_the_deck_view() -> None:
+    """The deck view puts every card in its suit's row, a Stone Card's too (UI_definitions.lua:
+    3245-3247): a Stone shows its suit there, but not its rank, and on its face neither
+    (card.lua:4424) (#76)."""
+    game = Game.new("b_red", 1, "PVIEW_STONE")
+    game.debug_add("H_K", enhancement="m_stone")
+    (entry,) = [e for e in game.player_view(KEY)["deck"] if e["key"] == "m_stone"]
+    assert (entry["suit"], entry["rank"], entry["front"]) == ("Hearts", None, None)
+    snap = game.to_dict()
+    (at,) = [i for i, c in enumerate(snap["areas"]["deck"]) if c["center"] == "m_stone"]
+    _check_hidden(snap, [(f"the Stone as {f}", _rebased(snap, at, f)) for f in ("H_2", "H_A")])
+    assert _view(_rebased(snap, at, "S_K")) != _view(snap), "the suit shows"
+    # In the hand, its face shows neither.
+    game.step(SelectBlind())
+    game.debug_add("D_9", enhancement="m_stone")
+    stones = [c for c in game.player_view(KEY)["hand"] if c["key"] == "m_stone"]
+    assert stones and all((c["suit"], c["rank"], c["front"]) == (None,) * 3 for c in stones)
 
 
 def test_the_deck_order_doesnt_show() -> None:

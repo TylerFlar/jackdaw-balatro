@@ -409,6 +409,171 @@ def test_a_card_the_shadow_destroyed_comes_back() -> None:
     pytest.fail("no Glass Card shattered for the shadow only in 80 runs")
 
 
+def _with_face_down(seed: str, at: range | tuple[int, ...], boss: str = "bl_house") -> Game:
+    """A first hand whose cards at ``at`` were dealt face down by ``boss``."""
+    game = Game.new("b_red", 1, seed)
+    game.step(A.SelectBlind())
+    snap = game.to_dict()
+    snap["blind"].update(key=boss, boss=True)
+    for i in at:
+        snap["areas"]["hand"][i]["facing"] = "back"
+    return Game.from_dict(snap)
+
+
+def _held(game: Game) -> dict[int, str]:
+    """What a game built from a view holds under each face-down card, by the card's view id."""
+    by_sort = {s: i for i, s in game.view_ids.items()}
+    return {by_sort[c.sort_id]: c.front for c in game.hand if c.face_down}
+
+
+def test_a_moved_face_down_card_keeps_its_stand_in() -> None:
+    """Every draw sorts the hand, so face-down cards' places show their ranges, until the
+    player moves a card: then each card the shadow knows keeps its stand-in wherever it went,
+    as the shadow, stepped with the move, has it (#74)."""
+    game = _with_face_down("REPRO1", range(2, 5))
+    shadow = Game.from_player_view(game.player_view(KEY), seed="S")
+    for idx in (2, 2, 3, 1):
+        game.step(A.SwapHandRight(idx))
+        shadow.step(A.SwapHandRight(idx))
+        expected = _held(shadow)
+        shadow = Game.from_player_view(game.player_view(KEY), shadow)
+        assert _held(shadow) == expected, idx
+        assert normal(shadow.player_view(1)) == normal(game.player_view(KEY))
+
+
+def test_a_card_the_player_saw_is_built_as_shown() -> None:
+    """A Tarot turns the face-down card it changes over and back: the view shows it, and the
+    game built from the view has it as shown, face down, under the sort id it had (#75)."""
+    game = _with_face_down("SEEN", (2, 5))
+    game.debug_add("c_strength")
+    tracker = ViewTracker()
+    rebuilt = tracker.update(game.player_view(KEY))
+    sort_id = rebuilt.hand[2].sort_id
+    game.step(A.UseConsumable(0, (2,)))
+    tracker.step(A.UseConsumable(0, (2,)))
+    view = game.player_view(KEY)
+    for built in (tracker.update(view), Game.from_player_view(view)):
+        assert normal(built.player_view(1)) == normal(view)
+        card = built.hand[2]
+        assert card.face_down and (card.key, card.front) == (game.hand[2].key, game.hand[2].front)
+    assert tracker.game is not None and tracker.game.hand[2].sort_id == sort_id
+
+
+def test_a_stone_keeps_its_suit() -> None:
+    """The deck view shows each Stone's suit, so the game built from it has the same Stones
+    of each suit in the draw pile, the hand and the discard pile; a Stone in the hand, whose
+    face shows no suit, takes one the deck view has (#76)."""
+    game = Game.new("b_red", 1, "STONES")
+    for front in ("H_K", "S_2", "C_9"):
+        game.debug_add(front, enhancement="m_stone")
+    tracker = ViewTracker()
+    tracker.update(game.player_view(KEY))
+    game.step(A.SelectBlind())
+    tracker.step(A.SelectBlind())
+    for front in ("D_A", "H_3"):
+        game.debug_add(front, enhancement="m_stone")
+
+    def stones(g: Game) -> dict[str, list[str]]:
+        areas = {"deck": g.deck, "hand": g.hand, "discard": g.discard_pile}
+        return {
+            k: sorted(c.suit for c in cards if c.key == "m_stone") for k, cards in areas.items()
+        }
+
+    for step in (None, A.Discard(card_indices=(0, 1, 2))):
+        if step is not None:
+            game.step(step)
+            tracker.step(step)
+        built = tracker.update(game.player_view(KEY))
+        assert normal(built.player_view(1)) == normal(game.player_view(KEY))
+        assert stones(built) == stones(game)
+
+
+def _entry(view: dict[str, Any], front: str) -> dict[str, Any]:
+    """The deck view's entry for the card ``front``."""
+    return next(e for e in view["deck"] if e["front"] == front)
+
+
+def test_a_fill_sets_the_cards_it_names() -> None:
+    """``A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠`` sorted by rank: the three face-down cards are three of
+    the 20 cards between K♣ and 8♦. ``hidden_cards`` lists them, a fill sets the ones it
+    names, and the others get stand-ins around them (#77)."""
+    game = _with_face_down("REPRO1", range(2, 5))
+    view = game.player_view(KEY)
+    assert [c["front"] for c in view["hand"]] == ["D_A", "C_K", None, None, None, "D_8", "H_7",
+                                                  "S_2"]  # fmt: skip
+    plain = Game.from_player_view(view)
+    hidden = plain.hidden_cards
+    assert [(h["id"], h["area"], h["index"]) for h in hidden] == [
+        (view["hand"][i]["id"], "hand", i) for i in (2, 3, 4)
+    ]
+    assert all(len(h["fits"]) == 20 and h["card"] in h["fits"] for h in hidden)
+    fill = {hidden[0]["id"]: _entry(view, "H_Q"), hidden[2]["id"]: _entry(view, "S_9")}
+    filled = Game.from_player_view(view, fill=fill)
+    assert normal(filled.player_view(1)) == normal(view)
+    fronts = [c.front for c in filled.hand]
+    assert (fronts[2], fronts[4]) == ("H_Q", "S_9")
+    assert [h["card"]["front"] for h in filled.hidden_cards] == fronts[2:5]
+    sorted_hand = filled.clone()
+    sorted_hand.step(A.SortHand(mode="rank"))
+    assert [c.front for c in sorted_hand.hand] == fronts
+    assert Game.new("b_red", 1, "X").hidden_cards == []
+
+
+def test_a_fill_the_view_rules_out_is_refused() -> None:
+    game = _with_face_down("REPRO1", range(2, 5))
+    view = game.player_view(KEY)
+    hidden = Game.from_player_view(view).hidden_cards
+    for fill, why in (
+        ({view["hand"][0]["id"]: _entry(view, "C_9")}, "not a face-down card"),
+        ({hidden[0]["id"]: _entry(view, "D_A")}, "not a card the deck view counts"),
+        ({hidden[0]["id"]: _entry(view, "C_4")}, "out of its place"),
+        ({hidden[2]["id"]: _entry(view, "S_Q")}, "no remaining card that fits"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            Game.from_player_view(view, fill=fill)
+
+
+def test_the_tracker_keeps_a_fill() -> None:
+    """The tracker's next games keep what a fill set, as they keep stand-ins."""
+    game = _with_face_down("FILLED", range(2, 5))
+    tracker = ViewTracker()
+    view = game.player_view(KEY)
+    hidden = tracker.update(view).hidden_cards
+    pick = hidden[1]["fits"][-1]
+    filled = tracker.update(view, fill={hidden[1]["id"]: pick})
+    assert filled.hidden_cards[1]["card"] == pick
+    for action in (A.SwapHandRight(3), A.SwapHandLeft(2), A.SwapHandRight(0)):
+        game.step(action)
+        tracker.step(action)
+        again = tracker.update(game.player_view(KEY))
+        (h,) = [h for h in again.hidden_cards if h["id"] == hidden[1]["id"]]
+        assert h["card"] == pick, action
+    face_up = _entry(view, view["hand"][0]["front"])  # seen: not remaining
+    with pytest.raises(ValueError, match="not a card the deck view"):
+        tracker.update(game.player_view(KEY), fill={hidden[0]["id"]: face_up})
+
+
+def test_the_env_view_game_takes_a_fill(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``view_game(fill=...)`` builds the state's game again with the fill, which the env's
+    later steps carry on."""
+    from jackdaw.env import BalatroGymnasiumEnv, DirectAdapter
+
+    env = BalatroGymnasiumEnv(adapter_factory=DirectAdapter)
+    env.reset(seed=3)
+    seen: list[Any] = []
+    update = ViewTracker.update
+
+    def spy(self: ViewTracker, view: Any, fill: Any = None) -> Game:
+        seen.append(fill)
+        return update(self, view, fill)
+
+    monkeypatch.setattr(ViewTracker, "update", spy)
+    env.view_game()
+    env.view_game()
+    env.view_game(fill={})
+    assert seen == [None, {}]
+
+
 def test_seeds_give_other_guesses_at_whats_hidden() -> None:
     game = Game.new("b_red", 1, "GUESSES")
     game.step(A.SelectBlind())
