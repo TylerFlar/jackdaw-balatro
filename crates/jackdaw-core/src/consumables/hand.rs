@@ -7,7 +7,7 @@ use jackdaw_data::{CardId, POOL_ENHANCED, centers};
 
 use super::{arg_id, id_arg, unhighlight_hand};
 use crate::area::AreaId;
-use crate::card::{Base, Extra, Rank, Seal, Suit};
+use crate::card::{Base, Card, Extra, Facing, Rank, Seal, Suit};
 use crate::event::Event;
 use crate::game::Game;
 use crate::joker::{Ctx, Kind};
@@ -16,10 +16,14 @@ use crate::joker::{Ctx, Kind};
 const SUITS: [Suit; 4] = [Suit::Spades, Suit::Hearts, Suit::Diamonds, Suit::Clubs];
 
 impl Game {
-    /// The `mod_conv` / `suit_conv` block (card.lua:1101-1151). Each highlighted card changes in
-    /// its own event; a last event unhighlights the hand.
+    /// The `mod_conv` / `suit_conv` block (card.lua:1101-1151). Each highlighted card turns over
+    /// in its own event (1106-1109), changes in another, and turns back (1146-1149); a last
+    /// event unhighlights the hand.
     pub(super) fn use_conversion(&mut self, id: u32) {
         let n = self.rt.highlighted.len();
+        for i in 0..n {
+            self.queue(Event::Call(turn_over_highlighted, id, i as f64));
+        }
         match self.card(id).name() {
             "Death" => {
                 // The rightmost highlighted card (largest `T.x`, the hand position), chosen now.
@@ -62,10 +66,14 @@ impl Game {
         self.queue(Event::Call(unhighlight_hand, id, 0.0));
     }
 
-    /// Sigil and Ouija (card.lua:1222-1262): one suit or rank drawn now, then every card of the
-    /// hand rebuilt in its own event. Ouija also takes a hand size.
+    /// Sigil and Ouija (card.lua:1222-1262): every card of the hand turns over in its own event
+    /// (1227-1230), one suit or rank is drawn now, then every card is rebuilt in its own event
+    /// and turns back (1258-1261). Ouija also takes a hand size.
     pub(super) fn use_sigil_ouija(&mut self, id: u32) {
         let n = self.gs.areas.hand().len();
+        for i in 0..n {
+            self.queue(Event::Call(turn_over_hand_card, i as u32, 0.0));
+        }
         if self.card(id).name() == "Sigil" {
             let seed = self.gs.rng.seed("sigil");
             let suit = crate::rng::element_index(SUITS.len(), seed);
@@ -140,6 +148,32 @@ fn highlighted(g: &Game, i: f64) -> u32 {
         .highlighted
         .get(i as usize)
         .expect("the highlighted card an event changes")
+}
+
+/// A card turns over before its change and back after it (`Card:flip()` twice,
+/// card.lua:4113-4124). Nothing between the two reads its facing, so a face-up card ends as it
+/// was. A face-down one shows its face while it changes, and its first flip clears
+/// `wheel_flipped` (4119): it ends face down, and the deck view counts it as seen
+/// (UI_definitions.lua:3264). It never leaves its place, so the player keeps track of it: its
+/// view epoch stays.
+fn turn_over(c: &mut Card) {
+    if c.facing == Facing::Back {
+        c.wheel_flipped = false;
+    }
+}
+
+/// `G.hand.highlighted[i]:flip()` before a card change (card.lua:1108), and the flip back after
+/// it (1148).
+fn turn_over_highlighted(g: &mut Game, _: u32, i: f64) {
+    let card = highlighted(g, i);
+    turn_over(g.card_mut(card));
+}
+
+/// Sigil and Ouija: `G.hand.cards[i]:flip()` (card.lua:1229), and the flip back after its
+/// change (1260).
+fn turn_over_hand_card(g: &mut Game, i: u32, _: f64) {
+    let card = g.gs.areas.hand()[i as usize].sort_id;
+    turn_over(g.card_mut(card));
 }
 
 /// Death: `copy_card(rightmost, G.hand.highlighted[i])` unless it is the rightmost

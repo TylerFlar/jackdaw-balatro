@@ -117,7 +117,8 @@ class Game:
         - **Stand-ins**: the RNG and the seed (the shadow's, or ``seed``'s), the draw pile's
           order (the view gives it as a multiset), face-down cards (taken from the cards the
           deck view counts as remaining, and left face down: read only what a player sees and
-          they show no more than the view), a Stone Card's rank and suit, play counts.
+          they show no more than the view), a Stone Card's rank, play counts. A face-down card
+          the player has seen (a Tarot turned it over) is the card the view shows.
         - **Sort ids** follow the view's card ids (:attr:`view_ids`): a card a player follows
           from one view to the next keeps its sort id.
 

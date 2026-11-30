@@ -11,10 +11,11 @@
 //!   their place, and show nothing else: every identity field is `null`. What the game still
 //!   shows of them shows: the card's size ([`shape`]: four jokers have their own), whether its
 //!   sell button is active ([`crate::legal::can_sell`]: not for an eternal joker), whether it
-//!   shakes ([`Card::juice`]) and whether Cerulean Bell forces it.
+//!   shakes ([`Card::juice`]) and whether Cerulean Bell forces it. A face-down hand card the
+//!   player has seen since it was dealt shows its face ([`shows_face`]).
 //! - **The deck** is a multiset, as the deck view shows it (UI_definitions.lua:3233-3275): every
 //!   playing card, sorted, with whether it counts as remaining (in the draw pile, or dealt face
-//!   down: `wheel_flipped`). No order, no ids.
+//!   down: `wheel_flipped`). No order, no ids. A Stone Card shows its suit there, not its rank.
 //! - **No RNG, no future**: no seed, no RNG state, no contents of shops, packs or vouchers not
 //!   shown yet, no sort ids.
 //! - **The last hand's scoring** ([`Game::last_play`], when recorded), by the same card ids.
@@ -23,7 +24,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::area::AreaId;
-use crate::card::{Card, Facing, Seal};
+use crate::card::{Card, Facing, Seal, Suit};
 use crate::game::Game;
 use crate::state::{BlindSlot, GameState, Phase};
 use crate::trace::PlayTrace;
@@ -64,14 +65,25 @@ pub fn shape(c: &Card) -> Option<&'static str> {
     }
 }
 
-/// A card where the player sees it: its id and, face up, what it shows.
+/// Whether the view shows the card's face: face up, or a face-down hand card the player has
+/// seen since it was dealt. A hand card stays face down only when dealt so (`stay_flipped`,
+/// which sets `wheel_flipped`, cardarea.lua:38-43) or turned over and back since: a Tarot that
+/// changes cards turns each one over around its change (card.lua:1108 and 1148), and Sigil and
+/// Ouija the whole hand (1229 and 1260). The first flip shows the face and clears
+/// `wheel_flipped` (4119), and the card stays in its place, so the player knows it.
+pub fn shows_face(c: &Card, area: AreaId) -> bool {
+    c.facing == Facing::Front || (area == AreaId::Hand && !c.wheel_flipped)
+}
+
+/// A card where the player sees it: its id and, face up (or seen, [`shows_face`]), what it
+/// shows.
 fn card(c: &Card, area: AreaId, key: u64) -> Value {
     let id = card_id(key, c.sort_id, c.view_epoch);
     let mut m = Map::new();
     m.insert("id".into(), id.into());
     let face_down = c.facing == Facing::Back;
     m.insert("face_down".into(), face_down.into());
-    if face_down {
+    if !shows_face(c, area) {
         for k in [
             "key",
             "front",
@@ -126,13 +138,16 @@ fn cards(gs: &GameState, a: AreaId, key: u64) -> Value {
 }
 
 /// A playing card as the deck view shows it (face up, wherever it is), and whether it counts as
-/// remaining there.
+/// remaining there. Every card sits in the row of its suit, a Stone Card's too, at the row's end
+/// (UI_definitions.lua:3245-3247; `Card:get_nominal`, card.lua:953), so a Stone shows its suit,
+/// though not its rank (4424).
 fn deck_entry(c: &Card, remaining: bool) -> (DeckKey, Value) {
     let base = c.base.as_ref().filter(|_| !c.is_stone());
+    let suit = c.base.as_ref().map(|b| b.suit);
     let entry = json!({
         "key": c.center.key(),
         "front": base.map(|b| b.front.get().key),
-        "suit": base.map(|b| b.suit.name()),
+        "suit": suit.map(Suit::name),
         "rank": base.map(|b| b.value.name()),
         "edition": c.edition.map(|e| e.kind.name()),
         "seal": c.seal.map(Seal::name),
@@ -140,20 +155,25 @@ fn deck_entry(c: &Card, remaining: bool) -> (DeckKey, Value) {
         "remaining": remaining,
     });
     let order = DeckKey {
-        // The deck view's suit order (UI_definitions.lua:3238-3244).
-        suit: base.map_or(4, |b| match b.suit.name() {
-            "Spades" => 0,
-            "Hearts" => 1,
-            "Clubs" => 2,
-            _ => 3,
-        }),
+        suit: suit.map_or(4, deck_row),
         rank: std::cmp::Reverse(base.map_or(0, |b| b.value.id())),
         rest: entry.to_string(),
     };
     (order, entry)
 }
 
-/// The deck view's order: by suit, then rank from the Ace down, Stones last; ties by the entry.
+/// A suit's row in the deck view (UI_definitions.lua:3238-3244).
+pub fn deck_row(suit: Suit) -> u8 {
+    match suit {
+        Suit::Spades => 0,
+        Suit::Hearts => 1,
+        Suit::Clubs => 2,
+        Suit::Diamonds => 3,
+    }
+}
+
+/// The deck view's order: by suit, then rank from the Ace down, each suit's Stones last; ties
+/// by the entry.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct DeckKey {
     suit: u8,

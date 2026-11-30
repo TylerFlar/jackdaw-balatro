@@ -11,8 +11,9 @@
 //! the closure captured) and the `f64` a value the closure captured (an index into
 //! `G.hand.highlighted` or `G.hand.cards`, a drawn suit or rank, a sort id). A closure that
 //! reads `G.hand.highlighted[i]` reads it when it runs, as Lua does. Events that only play
-//! sounds, juice a card or show text are not queued; neither are the two `flip` passes around a
-//! card change, which turn each card over and back with nothing in between reading its facing.
+//! sounds, juice a card or show text are not queued. The two `flip` passes around a card change
+//! turn each card over and back with nothing in between reading its facing, so one event per
+//! card keeps what they leave: a face-down card was shown, and is no longer `wheel_flipped`.
 
 mod hand;
 mod run;
@@ -391,6 +392,8 @@ impl Game {
         let forced = card.ability.forced_selection;
         card.ability = src.ability;
         card.ability.forced_selection |= forced;
+        // `ability.wheel_flipped` is one of the entries `pairs` copies, when it is set.
+        card.wheel_flipped |= src.wheel_flipped;
         // `set_edition(other.edition or {}, nil, true)`: a playing card is never added to the
         // deck in the port, so a Negative edition takes no slot (none exists on playing cards).
         card.set_edition(src.edition.map(|e| e.kind), &cost);
