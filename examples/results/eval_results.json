@@ -8,29 +8,29 @@
   "agents": {
     "ppo_greedy": {
       "episodes": 1000.0,
-      "ante_reached": 2.149,
-      "blinds_beaten": 4.726,
+      "ante_reached": 2.15,
+      "blinds_beaten": 4.729,
       "win_rate": 0.001,
-      "reward": 1.2780672591594537,
-      "length": 68.089,
+      "reward": 1.2791287324927871,
+      "length": 68.114,
       "truncated": 0.0,
       "refused": 0.0,
-      "blinds_beaten_sem": 0.1250062020483406,
+      "blinds_beaten_sem": 0.12509679535546947,
       "max_ante": 9.0,
-      "seconds": 3.215503399958834
+      "seconds": 2.7426070000510663
     },
     "ppo_sampled": {
       "episodes": 1000.0,
-      "ante_reached": 2.047,
-      "blinds_beaten": 4.349,
+      "ante_reached": 2.036,
+      "blinds_beaten": 4.322,
       "win_rate": 0.0,
-      "reward": 1.1676722949242442,
-      "length": 61.763,
+      "reward": 1.1593809642676782,
+      "length": 61.483,
       "truncated": 0.0,
       "refused": 0.0,
-      "blinds_beaten_sem": 0.1213256729588545,
+      "blinds_beaten_sem": 0.12044427268584763,
       "max_ante": 6.0,
-      "seconds": 3.527059300104156
+      "seconds": 2.74273890000768
     },
     "random": {
       "episodes": 1000.0,
@@ -43,20 +43,20 @@
       "refused": 0.0,
       "blinds_beaten_sem": 0.0010000000000000002,
       "max_ante": 1.0,
-      "seconds": 0.33931439998559654
+      "seconds": 0.26805140008218586
     },
     "smart": {
       "episodes": 1000.0,
       "ante_reached": 2.311,
       "blinds_beaten": 5.379,
       "win_rate": 0.0,
-      "reward": 1.481630089668111,
-      "length": 49.954,
+      "reward": 1.481677339668111,
+      "length": 49.953,
       "truncated": 0.0,
       "refused": 0.0,
       "blinds_beaten_sem": 0.12674155759821806,
       "max_ante": 7.0,
-      "seconds": 59.40130829997361
+      "seconds": 54.131384500069544
     }
   }
 }
