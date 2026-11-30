@@ -6,10 +6,19 @@ a patch release only fixes them.
 
 ## Unreleased
 
+### Added
+
+- **`Game.view` reads every top-level section of the snapshot** (#83): `game`, `run`,
+  `round_resets`, `current_round`, `round_bonus`, `modifiers`, `starting_params`, `sets`,
+  `consumeable_usage`, `rng`, `sim`, `areas`, `phase` and `schema`, as well as the areas,
+  `blind`, `hands`, `pack`, `tags` and `last_score` it already read. Each is the JSON the
+  snapshot holds under that key (`tags` still lists the tags' keys), without exporting the
+  cards of every area: reading `sets` no longer costs a 40 KB snapshot.
+
 ### Fixed
 
 - **A joker that Ceremonial Dagger or Madness slices gives back its hand size before the
-  round's deal**, as in the game: a sliced Juggler now deals 8 cards, not 9.
+  round's deal** (#84), as in the game: a sliced Juggler now deals 8 cards, not 9.
 
 ## [1.0.0] - 2026-11-29
 
