@@ -488,6 +488,92 @@ def test_a_stone_keeps_its_suit() -> None:
         assert stones(built) == stones(game)
 
 
+def _entry(view: dict[str, Any], front: str) -> dict[str, Any]:
+    """The deck view's entry for the card ``front``."""
+    return next(e for e in view["deck"] if e["front"] == front)
+
+
+def test_a_fill_sets_the_cards_it_names() -> None:
+    """``A♦ K♣ ?? ?? ?? 8♦ 7♥ 2♠`` sorted by rank: the three face-down cards are three of
+    the 20 cards between K♣ and 8♦. ``hidden_cards`` lists them, a fill sets the ones it
+    names, and the others get stand-ins around them (#77)."""
+    game = _with_face_down("REPRO1", range(2, 5))
+    view = game.player_view(KEY)
+    assert [c["front"] for c in view["hand"]] == ["D_A", "C_K", None, None, None, "D_8", "H_7",
+                                                  "S_2"]  # fmt: skip
+    plain = Game.from_player_view(view)
+    hidden = plain.hidden_cards
+    assert [(h["id"], h["area"], h["index"]) for h in hidden] == [
+        (view["hand"][i]["id"], "hand", i) for i in (2, 3, 4)
+    ]
+    assert all(len(h["fits"]) == 20 and h["card"] in h["fits"] for h in hidden)
+    fill = {hidden[0]["id"]: _entry(view, "H_Q"), hidden[2]["id"]: _entry(view, "S_9")}
+    filled = Game.from_player_view(view, fill=fill)
+    assert normal(filled.player_view(1)) == normal(view)
+    fronts = [c.front for c in filled.hand]
+    assert (fronts[2], fronts[4]) == ("H_Q", "S_9")
+    assert [h["card"]["front"] for h in filled.hidden_cards] == fronts[2:5]
+    sorted_hand = filled.clone()
+    sorted_hand.step(A.SortHand(mode="rank"))
+    assert [c.front for c in sorted_hand.hand] == fronts
+    assert Game.new("b_red", 1, "X").hidden_cards == []
+
+
+def test_a_fill_the_view_rules_out_is_refused() -> None:
+    game = _with_face_down("REPRO1", range(2, 5))
+    view = game.player_view(KEY)
+    hidden = Game.from_player_view(view).hidden_cards
+    for fill, why in (
+        ({view["hand"][0]["id"]: _entry(view, "C_9")}, "not a face-down card"),
+        ({hidden[0]["id"]: _entry(view, "D_A")}, "not a card the deck view counts"),
+        ({hidden[0]["id"]: _entry(view, "C_4")}, "out of its place"),
+        ({hidden[2]["id"]: _entry(view, "S_Q")}, "no remaining card that fits"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            Game.from_player_view(view, fill=fill)
+
+
+def test_the_tracker_keeps_a_fill() -> None:
+    """The tracker's next games keep what a fill set, as they keep stand-ins."""
+    game = _with_face_down("FILLED", range(2, 5))
+    tracker = ViewTracker()
+    view = game.player_view(KEY)
+    hidden = tracker.update(view).hidden_cards
+    pick = hidden[1]["fits"][-1]
+    filled = tracker.update(view, fill={hidden[1]["id"]: pick})
+    assert filled.hidden_cards[1]["card"] == pick
+    for action in (A.SwapHandRight(3), A.SwapHandLeft(2), A.SwapHandRight(0)):
+        game.step(action)
+        tracker.step(action)
+        again = tracker.update(game.player_view(KEY))
+        (h,) = [h for h in again.hidden_cards if h["id"] == hidden[1]["id"]]
+        assert h["card"] == pick, action
+    face_up = _entry(view, view["hand"][0]["front"])  # seen: not remaining
+    with pytest.raises(ValueError, match="not a card the deck view"):
+        tracker.update(game.player_view(KEY), fill={hidden[0]["id"]: face_up})
+
+
+def test_the_env_view_game_takes_a_fill(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``view_game(fill=...)`` builds the state's game again with the fill, which the env's
+    later steps carry on."""
+    from jackdaw.env import BalatroGymnasiumEnv, DirectAdapter
+
+    env = BalatroGymnasiumEnv(adapter_factory=DirectAdapter)
+    env.reset(seed=3)
+    seen: list[Any] = []
+    update = ViewTracker.update
+
+    def spy(self: ViewTracker, view: Any, fill: Any = None) -> Game:
+        seen.append(fill)
+        return update(self, view, fill)
+
+    monkeypatch.setattr(ViewTracker, "update", spy)
+    env.view_game()
+    env.view_game()
+    env.view_game(fill={})
+    assert seen == [None, {}]
+
+
 def test_seeds_give_other_guesses_at_whats_hidden() -> None:
     game = Game.new("b_red", 1, "GUESSES")
     game.step(A.SelectBlind())
