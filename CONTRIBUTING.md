@@ -66,9 +66,10 @@ uv run ruff check . && uv run ruff format --check .
    releases page.
 4. **Bring `dev` up to `main`:** `git switch dev && git merge --ff-only main && git push`.
 
-Versions follow [semantic versioning](https://semver.org). While the version is 0.x, a release
-that breaks something (an action-version change, an API change) bumps the minor version
-(0.2.0 → 0.3.0), and a release of fixes only bumps the patch version (0.2.0 → 0.2.1).
+Versions follow [semantic versioning](https://semver.org). A release that breaks something (an
+action-version change, an observation change, an API change) bumps the major version
+(1.0.0 → 2.0.0), one that adds without breaking bumps the minor version (1.0.0 → 1.1.0), and a
+release of fixes only bumps the patch version (1.0.0 → 1.0.1).
 
 A fix that can't wait for the next release goes on a `hotfix/<name>` branch from `main`, with the
 patch version bump and a changelog entry; open its pull request against `main`, tag it as above,
