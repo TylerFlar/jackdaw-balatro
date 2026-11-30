@@ -6,6 +6,11 @@ a patch release only fixes them.
 
 ## Unreleased
 
+### Fixed
+
+- **A joker that Ceremonial Dagger or Madness slices gives back its hand size before the
+  round's deal**, as in the game: a sliced Juggler now deals 8 cards, not 9.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release. The engine plays the same runs as 0.4.1, with the same observations,
