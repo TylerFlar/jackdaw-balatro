@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from jackdaw.core import CardView, Game, IllegalActionError
@@ -37,6 +39,17 @@ def test_blind_levels_and_tags(game: Game) -> None:
     assert not levels["Flush Five"].visible
     assert game.tags == ()
     assert game.last_score is None
+
+
+def test_raw_views_are_the_snapshots_sections(game: Game) -> None:
+    """`view(name)` reads one top-level section without exporting the rest (#83)."""
+    snap = json.loads(game._g.snapshot())
+    for key, section in snap.items():
+        if key != "tags":  # the tags' keys, read by Game.tags
+            assert json.loads(game._g.view(key)) == section, key
+    assert json.loads(game._g.view("hand")) == snap["areas"]["hand"]
+    with pytest.raises(ValueError, match="unknown view"):
+        game._g.view("nope")
 
 
 def test_check_leaves_the_run_alone(game: Game) -> None:

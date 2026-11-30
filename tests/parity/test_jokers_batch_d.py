@@ -148,12 +148,13 @@ class TestCeremonialDagger:
         assert snap_joker(snap, "j_ceremonial")["ability"]["mult"] > 0
 
     @pytest.mark.parametrize(("victim", "change"), [("j_juggler", -1), ("j_merry_andy", 1)])
-    def test_the_deal_counts_before_the_victims_hand_size_goes(self, victim, change):
-        """G105: the victim's change_size runs after the deal is counted."""
+    def test_the_victims_hand_size_goes_before_the_deal(self, victim, change):
+        """The victim's timed removal (card.lua:2170-2175) beats new_round's state event
+        (state_events.lua:338-349), so the deal counts the hand size it gives back."""
         run = at_blind_select(f"PD_DAGGER_{victim}", ("j_ceremonial", victim))
         size = run.read("game.hand_size")
         snap = check(run, ["SelectBlind"])
-        assert len(snap["areas"]["hand"]) == size
+        assert len(snap["areas"]["hand"]) == size + change
         assert snap["game"]["hand_size"] == size + change
 
     def test_madness_and_dagger_slice_one_joker(self):

@@ -263,10 +263,13 @@ impl Game {
         Some((text.name().to_owned(), scoring))
     }
 
-    /// One section of the snapshot (JSON text) without exporting the rest: an area (`"hand"`,
-    /// `"jokers"`, `"consumables"`, `"deck"`, `"discard"`, `"play"`, `"shop_jokers"`,
-    /// `"shop_vouchers"`, `"shop_booster"`, `"pack_cards"`), `"blind"`, `"hands"`, `"pack"`,
-    /// `"tags"` or `"last_score"`.
+    /// One section of the snapshot (JSON text) without exporting the rest: a top-level key of
+    /// the snapshot (`"run"`, `"game"`, `"starting_params"`, `"modifiers"`, `"round_resets"`,
+    /// `"current_round"`, `"round_bonus"`, `"blind"`, `"hands"`, `"tags"`, `"sets"`,
+    /// `"consumeable_usage"`, `"areas"`, `"pack"`, `"rng"`, `"sim"`, `"phase"`, `"schema"`), an
+    /// area (`"hand"`, `"jokers"`, `"consumables"`, `"deck"`, `"discard"`, `"play"`,
+    /// `"shop_jokers"`, `"shop_vouchers"`, `"shop_booster"`, `"pack_cards"`) or `"last_score"`.
+    /// Each is the JSON the snapshot holds there, except `"tags"`, which lists the tags' keys.
     fn view(&self, name: &str) -> PyResult<String> {
         jackdaw_core::snapshot::view(&self.inner.gs, name)
             .map(|v| v.to_string())

@@ -792,33 +792,17 @@
    "records": 75
   },
   "challenge_c_knife_1": {
-   "actions": 107,
+   "actions": 27,
    "checkpoints": [
     "e59f6a84a5ffc61b",
     "7f8e831eff48980f",
     "f18c1d208b0bae4e",
     "23f8c9eb9c56baa4",
-    "8a116c30087f26b5",
-    "63eb6e8b375f92f5",
-    "1576c763f43ad940",
-    "0113e49be19401ee",
-    "d877723d34ecfbf9",
-    "58eabd93ba0ee058",
-    "2c540557f28a6f49",
-    "6d1e814ae573c1db",
-    "5006601031216c97",
-    "ab8c7fc78c53d222",
-    "9a73f59bb4fd2317",
-    "4b271e4812404c68",
-    "b7d31ed7a3100f08",
-    "0689116895cc4802",
-    "d365ba4ed499e6ea",
-    "4a0a68205f726bbb",
-    "3bcc41d0c21ae451"
+    "220bcdce1f084ae2"
    ],
    "checks": {},
-   "digest": "4b8fb99f61eb3a5d17c2b896cf32e26a9a0ea3838ee2e42cbdaafe4f0503e4b3",
-   "records": 217
+   "digest": "4115cb850fc617bd5b2cf8ae1544a556058c30466d1d519a04de9df1c516723a",
+   "records": 58
   },
   "challenge_c_luxury_1": {
    "actions": 53,

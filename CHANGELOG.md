@@ -6,6 +6,29 @@ a patch release only fixes them.
 
 ## Unreleased
 
+## [1.1.0] - 2026-11-30
+
+The observations, masks, action tables (action space 3) and snapshot schema are 1.0.0's. One rule
+changes: a run where Ceremonial Dagger or Madness slices a joker that changes the hand size
+(Juggler, Troubadour, Turtle Bean, Merry Andy, Stuntman) deals that blind's first hand with the
+new hand size, as the game does, so it plays differently from 1.0.0 from there on, and a tape
+recorded with 1.0.0 through such a slice may not replay to its final state. Every other run plays
+as in 1.0.0.
+
+### Added
+
+- **`Game.view` reads every top-level section of the snapshot** (#83): `game`, `run`,
+  `round_resets`, `current_round`, `round_bonus`, `modifiers`, `starting_params`, `sets`,
+  `consumeable_usage`, `rng`, `sim`, `areas`, `phase` and `schema`, as well as the areas,
+  `blind`, `hands`, `pack`, `tags` and `last_score` it already read. Each is the JSON the
+  snapshot holds under that key (`tags` still lists the tags' keys), without exporting the
+  cards of every area: reading `sets` no longer costs a 40 KB snapshot.
+
+### Fixed
+
+- **A joker that Ceremonial Dagger or Madness slices gives back its hand size before the
+  round's deal** (#84), as in the game: a sliced Juggler now deals 8 cards, not 9.
+
 ## [1.0.0] - 2026-11-29
 
 The first stable release. The engine plays the same runs as 0.4.1, with the same observations,
