@@ -472,6 +472,7 @@ impl Game {
             return;
         }
         let highlighted = self.sorted_highlighted();
+        self.trace_discard(&highlighted[..count], hook);
         for id in self.gs.areas.ids(AreaId::Jokers) {
             let mut ctx = crate::joker::Ctx::new(crate::joker::Kind::PreDiscard);
             ctx.full_hand = &highlighted;
@@ -494,6 +495,15 @@ impl Game {
             }
             if removed {
                 destroyed.push(id);
+                let glass = self
+                    .gs
+                    .areas
+                    .card(id)
+                    .is_some_and(|c| c.name() == "Glass Card");
+                self.record_discard(|| crate::trace::DiscardEvent {
+                    shattered: glass,
+                    ..crate::trace::DiscardEvent::new(crate::trace::DiscardKind::Destroyed, id)
+                });
                 self.destroy_card(id);
             } else {
                 if let Some(c) = self.gs.areas.card_mut(id) {
@@ -546,6 +556,10 @@ impl Game {
                 ty: crate::pools::PoolType::Tarot,
                 append: "8ba",
                 forced: None,
+            });
+            self.record_discard(|| {
+                crate::trace::DiscardEvent::new(crate::trace::DiscardKind::Seal, id)
+                    .note(crate::trace::Note::PlusTarot)
             });
         }
     }

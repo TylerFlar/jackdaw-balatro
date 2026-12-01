@@ -126,7 +126,12 @@ impl Game {
             let tag = self.gs.tags[i].id;
             if tag == tags::TAG_INVESTMENT && self.gs.sim.last_blind_was_boss {
                 self.tag_yep(i, None);
-                dollars += tag_num(tag, "dollars");
+                let paid = tag_num(tag, "dollars");
+                dollars += paid;
+                self.record_cash_out(|| crate::trace::CashOutRow {
+                    tag: Some(tag),
+                    ..crate::trace::CashOutRow::new(crate::trace::CashOutKind::Tag, paid)
+                });
             }
         }
         dollars

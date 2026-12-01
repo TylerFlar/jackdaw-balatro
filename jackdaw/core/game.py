@@ -10,7 +10,16 @@ from collections.abc import Mapping
 from typing import Any
 
 from jackdaw import _core
-from jackdaw.core.views import BlindView, CardView, HandLevel, Play, Score, hand_levels
+from jackdaw.core.views import (
+    BlindView,
+    CardView,
+    CashOut,
+    Discard,
+    HandLevel,
+    Play,
+    Score,
+    hand_levels,
+)
 from jackdaw.engine import actions as _actions
 from jackdaw.engine.actions import GamePhase, decode_action, encode_action
 
@@ -408,8 +417,9 @@ class Game:
 
     @property
     def record_scoring(self) -> bool:
-        """Whether each play records how it scores (:attr:`last_play`). Off by default;
-        recording never changes the run."""
+        """Whether each play records how it scores (:attr:`last_play`), each discard what it
+        does (:attr:`last_discard`) and each round what it pays (:attr:`last_cash_out`). Off
+        by default; recording never changes the run."""
         return self._g.record_scoring
 
     @record_scoring.setter
@@ -424,6 +434,24 @@ class Game:
         played no hand."""
         text = self._g.last_play_json()
         return None if text is None else Play.from_json(_from_json(json.loads(text)))
+
+    @property
+    def last_discard(self) -> Discard | None:
+        """What the last step's discard showed, event by event: its jokers' and seals'
+        messages ("$3", "Upgrade!", "+1 Tarot"...) and the cards it destroyed rather than
+        discarded. The player's discard, or The Hook's as a hand was played. Only while
+        :attr:`record_scoring` is on; ``None`` after a step that discarded nothing."""
+        text = self._g.last_discard_json()
+        return None if text is None else Discard.from_json(_from_json(json.loads(text)))
+
+    @property
+    def last_cash_out(self) -> CashOut | None:
+        """What the round the last step ended pays, row by row, as the cash-out screen lists
+        it: the blind's reward, the hands and discards left, each joker's and tag's money, the
+        interest, and their total (the Cash Out button's). Only while :attr:`record_scoring` is
+        on; ``None`` after a step that ended no round."""
+        text = self._g.last_cash_out_json()
+        return None if text is None else CashOut.from_json(_from_json(json.loads(text)))
 
     def player_view(self, key: int) -> dict[str, Any]:
         """What a player sees of the run, as structured data (``jackdaw.player_view/1``,

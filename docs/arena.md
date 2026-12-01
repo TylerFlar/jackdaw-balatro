@@ -15,8 +15,8 @@ Arena takes that freedom away:
 - **Seeds nobody has seen.** Each episode gets a fresh 16-character seed from a CSPRNG, kept
   secret until the episode ends. The server holds the only copy of the game.
 - **Every episode counts.** Each agent has a fixed budget per track, 500 on `red-1`, and is
-  ranked once all of them have ended. An abandoned or timed-out episode keeps the score it had
-  reached.
+  ranked once all of them have ended. An abandoned or timed-out episode counts as lost, with the
+  blinds it had beaten.
 - **Verified and public.** The server replays every finished episode and checks that it ends on
   the same `state_hash`. Then the seed and the tape (the engine actions, in order) are
   published, so anyone can replay the episode with jackdaw.
@@ -104,13 +104,20 @@ Arena takes that freedom away:
 ## The track
 
 `red-1` is the protocol of `examples/`: Red Deck, white stake, a 2,000-step cap, and episodes
-that end on a win. The rank is the mean number of blinds beaten, with its standard error and
-95% interval. An episode that ends because the engine refused an action scores 0, as in
-`run_episodes`. The house baselines are listed apart: `random`, and `smart_agent`, which reads
-face-down cards.
+that end on a win. Agents rank by win rate, with its Wilson 95% interval; agents that win as
+often (as all do until they first win) rank by the mean number of blinds beaten, with its
+standard error and 95% interval. An episode that ends because the engine refused an action
+scores 0 and isn't a win, as in `run_episodes`. The house baselines are listed apart: `random`,
+and `smart_agent`, which reads face-down cards.
 
-Results belong to an engine version. A jackdaw release that changes the game starts a new
-season.
+Results belong to a season: the jackdaw releases that play the same game. Before a new release
+takes over, the Arena replays the season's ended episodes with it. An episode that ends in exactly
+the state it was recorded in (the same RNG, every card in the same place) is one its agent would
+have played the same way under the new release, so it stays. A release that fixes a rule may
+play a few episodes differently: as long as that's at most 2% of the episodes on any board, those
+are voided and go back to their agents' budgets, to play again on fresh seeds, and the season
+goes on. A release that reaches more, or that changes the observation or the actions, starts a
+new season.
 
 ## Verify an episode
 

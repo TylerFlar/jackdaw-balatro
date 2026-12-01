@@ -213,7 +213,7 @@ impl Game {
         rt.highlighted = highlighted;
         let trace = jackdaw_core::trace::ScoreTrace {
             enabled: old.trace.enabled,
-            play: None,
+            ..Default::default()
         };
         // The roll bound is the run's mode, not the snapshot's (which carries none).
         fresh.set_roll_bound(old.roll_bound());
@@ -640,6 +640,21 @@ impl Game {
     fn last_play_json(&self) -> Option<String> {
         let score = self.inner.gs.sim.last_score.as_ref();
         self.inner.last_play().map(|p| p.to_json(score).to_string())
+    }
+
+    /// What the last step's discard showed (JSON text), when recording was on: the discarded
+    /// cards (sort ids), whether The Hook discarded them, and the events in order (the
+    /// messages its jokers and seals showed, the cards it destroyed). ``None`` after a step
+    /// that discarded nothing.
+    fn last_discard_json(&self) -> Option<String> {
+        self.inner.last_discard().map(|d| d.to_json().to_string())
+    }
+
+    /// What the round the last step ended pays (JSON text), when recording was on: the rows
+    /// of the cash-out screen in order (the blind, the hands and discards left, jokers, tags,
+    /// interest), and their total. ``None`` after a step that ended no round.
+    fn last_cash_out_json(&self) -> Option<String> {
+        self.inner.last_cash_out().map(|c| c.to_json().to_string())
     }
 
     /// The player's view of the run (JSON text, ``jackdaw.player_view/1``): what a player sees,

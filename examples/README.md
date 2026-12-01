@@ -14,7 +14,7 @@ and 2 for the envs. Every agent then played the same 1,000 runs (seeds 10,000,00
 | Agent | Mean ante reached | Blinds beaten per run | Win rate | Mean episode reward | Mean episode length (steps) |
 |---|---:|---:|---:|---:|---:|
 | MaskablePPO, greedy | 2.15 | 4.73 ± 0.13 | 0.1% | +1.28 | 68 |
-| MaskablePPO, sampled | 2.05 | 4.35 ± 0.12 | 0% | +1.17 | 62 |
+| MaskablePPO, sampled | 2.04 | 4.32 ± 0.12 | 0% | +1.16 | 61 |
 | `smart_agent` | 2.31 | 5.38 ± 0.13 | 0% | +1.48 | 50 |
 | Random legal action | 1.00 | 0.001 ± 0.001 | 0% | +0.02 | 9 |
 
@@ -23,9 +23,11 @@ and 2 for the envs. Every agent then played the same 1,000 runs (seeds 10,000,00
 - Blinds beaten: the mean and its standard error. The reward is the training reward (below),
   summed over the episode.
 - Episodes end when the run is lost or won, or after 2,000 steps.
-- The run trained and played on jackdaw 0.4: the player's view as the observation
+- The run trained on jackdaw 0.4: the player's view as the observation
   ([Player view](../docs/rl-guide.md#player-view)), and action space 3
-  ([the action space's version](#how-the-training-is-set-up), below).
+  ([the action space's version](#how-the-training-is-set-up), below). These 1,000 runs play on
+  jackdaw 1.1.0, whose rule fix (a sliced joker's hand size goes before the deal) changes a few
+  of them from 1.0.0's.
 
 From beating essentially no blind, PPO learns to clear about four and three quarters per run,
 and one of its greedy runs wins (`smart_agent`'s best: ante 7). The hand-written
