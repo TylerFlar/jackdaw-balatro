@@ -6,9 +6,16 @@ a patch release only fixes them.
 
 ## Unreleased
 
+## [1.2.0] - 2026-11-30
+
+The engine plays the same runs as 1.1.0, with the same observations, masks, action tables
+(action space 3), snapshots and state hashes: every run 1.1.0 plays, 1.2.0 plays the same way,
+and every ended episode Jackdaw Arena publishes replays with it to its recorded final state. What
+it adds is a record of what a discard and a round's end show.
+
 ### Added
 
-- **What a discard did, and what a round pays, for replays.** With `record_scoring` on, as
+- **What a discard did, and what a round pays, for replays** (#86). With `record_scoring` on, as
   for `last_play`, two more steps are recorded as the game shows them
   ([api](docs/api.md#what-a-discard-did-and-what-a-round-pays)):
   - `Game.last_discard`: a discard's events in the order
