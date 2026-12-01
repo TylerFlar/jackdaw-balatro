@@ -19,6 +19,7 @@ use crate::game::Game;
 use crate::hand_eval::{PAIRS_ORDER, get_poker_hand_info};
 use crate::pools::{CardSpec, PoolType};
 use crate::scoring::Effect;
+use crate::trace::{DiscardEvent, Note};
 
 /// The function of a ported joker in this batch.
 pub(super) fn lookup(key: &str) -> Option<CalcFn> {
@@ -546,10 +547,12 @@ fn caino_grow(g: &mut Game, id: u32, faces: f64) {
 
 /// Burnt Joker (card.lua:2748-2755): the round's first discard (not The Hook's) levels up its
 /// poker hand.
-fn burnt_joker(g: &mut Game, _: u32, ctx: &mut Ctx) -> Option<Effect> {
+fn burnt_joker(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     if ctx.kind != Kind::PreDiscard || ctx.hook || g.gs.current_round.discards_used > 0.0 {
         return None;
     }
+    let source = ctx.source(id);
+    g.record_discard(|| DiscardEvent::joker(source, None).note(Note::Upgrade));
     let areas = &g.gs.areas;
     let cards = g.eval_cards(ctx.full_hand.iter().filter_map(|&c| areas.card(c)));
     let info = get_poker_hand_info(&cards, g.eval_flags());
@@ -578,6 +581,8 @@ fn faceless_joker(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     if faces >= g.extra_num(id, "faces") {
         let dollars = g.extra_num(id, "dollars");
         g.queue(Event::Call(faceless_pay, id, dollars));
+        let source = ctx.source(id);
+        g.record_discard(|| DiscardEvent::joker(source, None).dollars(dollars));
     }
     None
 }
@@ -596,7 +601,10 @@ fn mail_in_rebate(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     if other.debuff || other.get_id() != Some(g.gs.current_round.mail_card.id()) {
         return None;
     }
-    g.ease_dollars(g.extra(id));
+    let dollars = g.extra(id);
+    g.ease_dollars(dollars);
+    let (source, target) = (ctx.source(id), ctx.other_card);
+    g.record_discard(|| DiscardEvent::joker(source, target).dollars(dollars));
     Some(Effect {
         card: Some(id),
         message: true,
@@ -621,7 +629,10 @@ fn trading_card(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     {
         return None;
     }
-    g.ease_dollars(g.extra(id));
+    let dollars = g.extra(id);
+    g.ease_dollars(dollars);
+    let target = ctx.other_card;
+    g.record_discard(|| DiscardEvent::joker(id, target).dollars(dollars));
     Some(Effect {
         remove: true,
         card: Some(id),
@@ -643,6 +654,8 @@ fn castle(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
             }
             let chips = g.extra_num(id, "chips") + g.extra_num(id, "chip_mod");
             g.set_extra_num(id, "chips", chips);
+            let target = ctx.other_card;
+            g.record_discard(|| DiscardEvent::joker(id, target).note(Note::Upgrade));
             Some(Effect {
                 card: Some(id),
                 message: true,
@@ -668,6 +681,8 @@ fn hit_the_road(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
             }
             let extra = g.extra(id);
             g.card_mut(id).ability.x_mult += extra;
+            let (x, target) = (g.card(id).ability.x_mult, ctx.other_card);
+            g.record_discard(|| DiscardEvent::joker(id, target).x_mult(x));
             Some(Effect {
                 card: Some(id),
                 message: true,
@@ -690,10 +705,13 @@ fn ramen(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     }
     let extra = g.extra(id);
     let x = g.card(id).ability.x_mult;
+    let target = ctx.other_card;
     if x - extra <= 1.0 {
         g.dissolve_later(id);
+        g.record_discard(|| DiscardEvent::joker(id, target).note(Note::Eaten));
     } else {
         g.card_mut(id).ability.x_mult = x - extra;
+        g.record_discard(|| DiscardEvent::joker(id, target).x_mult(-extra));
     }
     Some(message())
 }
@@ -711,6 +729,8 @@ fn yorick(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
         let c = g.card_mut(id);
         c.ability.yorick_discards = crate::card::OptF64::some(discards);
         c.ability.x_mult += xmult;
+        let (x, target) = (c.ability.x_mult, ctx.other_card);
+        g.record_discard(|| DiscardEvent::joker(id, target).x_mult(x));
         return Some(message());
     }
     g.card_mut(id).ability.yorick_discards = crate::card::OptF64::some(left - 1.0);

@@ -19,11 +19,26 @@ from jackdaw.core.game import (
     random_seed,
 )
 from jackdaw.core.tracker import ViewTracker, engine_action
-from jackdaw.core.views import BlindView, CardView, HandLevel, Play, Score, ScoreEvent
+from jackdaw.core.views import (
+    BlindView,
+    CardView,
+    CashOut,
+    CashOutRow,
+    Discard,
+    DiscardEvent,
+    HandLevel,
+    Play,
+    Score,
+    ScoreEvent,
+)
 
 __all__ = [
     "BlindView",
     "CardView",
+    "CashOut",
+    "CashOutRow",
+    "Discard",
+    "DiscardEvent",
     "Game",
     "GameBuilder",
     "HandLevel",

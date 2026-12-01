@@ -436,8 +436,14 @@ fn green_joker(g: &mut Game, id: u32, ctx: &mut Ctx) -> Option<Effect> {
     match ctx.kind {
         Kind::Discard if ctx.blueprint == 0 && ctx.other_card == ctx.full_hand.last().copied() => {
             let prev = g.card(id).ability.mult;
-            let next = (prev - g.extra_num(id, "discard_sub")).max(0.0);
+            let sub = g.extra_num(id, "discard_sub");
+            let next = (prev - sub).max(0.0);
             g.card_mut(id).ability.mult = next;
+            if next != prev {
+                // "-1 Mult", about the discard as a whole: the joker's step, even when it
+                // reaches 0 with less.
+                g.record_discard(|| crate::trace::DiscardEvent::joker(id, None).mult(-sub));
+            }
             (next != prev).then(|| noted(id))
         }
         Kind::Before if ctx.blueprint == 0 => {

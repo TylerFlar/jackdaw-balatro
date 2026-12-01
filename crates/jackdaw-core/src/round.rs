@@ -8,6 +8,7 @@ use crate::game::{Game, LuaState};
 use crate::hand_eval::HandType;
 use crate::joker::{Ctx, Kind};
 use crate::state::BlindSlot;
+use crate::trace::{CashOutKind, CashOutRow};
 
 impl Game {
     /// `juice_card_until`'s checks (common_events.lua:1156-1161): a joker's shake stops for good
@@ -349,8 +350,11 @@ impl Game {
         }
     }
 
-    /// `G.FUNCS.evaluate_round()` (state_events.lua:1135-1208): the cash-out total.
+    /// `G.FUNCS.evaluate_round()` (state_events.lua:1135-1208): the cash-out total. With
+    /// recording on, each `add_round_eval_row` it makes is a [`CashOutRow`] of
+    /// [`Game::last_cash_out`].
     pub(crate) fn evaluate_round(&mut self) {
+        self.trace_cash_out();
         let mut dollars = 0.0;
         let blind = self.gs.blind.clone();
         let beaten = blind
@@ -359,29 +363,61 @@ impl Game {
         if beaten {
             dollars += blind.as_ref().map_or(0.0, |b| b.dollars);
         }
+        if let Some(b) = blind.as_ref() {
+            // Mr. Bones saved the run: the row pays nothing (`saved = true`).
+            self.record_cash_out(|| CashOutRow {
+                blind: b.key,
+                chips: Some(b.chips),
+                saved: !beaten,
+                ..CashOutRow::new(CashOutKind::Blind, if beaten { b.dollars } else { 0.0 })
+            });
+        }
         self.queue(Event::BlindDefeat);
         self.back_trigger_eval();
         let cr = &self.gs.current_round;
-        if cr.hands_left > 0.0 && self.gs.modifier("no_extra_hand_money").is_none() {
+        let (hands_left, discards_left) = (cr.hands_left, cr.discards_left);
+        if hands_left > 0.0 && self.gs.modifier("no_extra_hand_money").is_none() {
             let per = self.modifier_num("money_per_hand").unwrap_or(1.0);
-            dollars += cr.hands_left * per;
+            dollars += hands_left * per;
+            self.record_cash_out(|| CashOutRow {
+                count: Some(hands_left),
+                per: Some(per),
+                ..CashOutRow::new(CashOutKind::Hands, hands_left * per)
+            });
         }
-        if cr.discards_left > 0.0
+        if discards_left > 0.0
             && let Some(per) = self.modifier_num("money_per_discard")
         {
-            dollars += cr.discards_left * per;
+            dollars += discards_left * per;
+            self.record_cash_out(|| CashOutRow {
+                count: Some(discards_left),
+                per: Some(per),
+                ..CashOutRow::new(CashOutKind::Discards, discards_left * per)
+            });
         }
         for id in self.gs.areas.ids(AreaId::Jokers) {
             if let Some(d) = self.calculate_dollar_bonus(id) {
                 dollars += d;
+                self.record_cash_out(|| CashOutRow {
+                    card: Some(id),
+                    ..CashOutRow::new(CashOutKind::Joker, d)
+                });
             }
         }
         dollars += self.apply_tags_eval();
         if self.gs.dollars >= 5.0 && self.gs.modifier("no_interest").is_none() {
-            let interest = self.gs.interest_amount
-                * crate::lua::floor(self.gs.dollars / 5.0).min(self.gs.interest_cap / 5.0);
+            let held = crate::lua::floor(self.gs.dollars / 5.0).min(self.gs.interest_cap / 5.0);
+            let interest = self.gs.interest_amount * held;
             dollars += interest;
+            let (per, cap) = (self.gs.interest_amount, self.gs.interest_cap);
+            self.record_cash_out(|| CashOutRow {
+                count: Some(held),
+                per: Some(per),
+                max: Some(per * cap / 5.0),
+                ..CashOutRow::new(CashOutKind::Interest, interest)
+            });
         }
+        self.record_cash_out_total(dollars);
         self.queue(Event::SetCashout(dollars));
     }
 
