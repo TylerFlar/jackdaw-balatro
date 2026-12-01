@@ -6,6 +6,27 @@ a patch release only fixes them.
 
 ## Unreleased
 
+### Added
+
+- **What a discard did, and what a round pays, for replays.** With `record_scoring` on, as
+  for `last_play`, two more steps are recorded as the game shows them
+  ([api](docs/api.md#what-a-discard-did-and-what-a-round-pays)):
+  - `Game.last_discard`: a discard's events in the order
+    `G.FUNCS.discard_cards_from_highlighted` shows them (state_events.lua:379-448): each
+    joker's message on the joker ("$3" from Trading Card, Mail-In Rebate and Faceless Joker;
+    Green Joker's "-1 Mult"; Hit the Road's and Yorick's new x mult; Ramen's "-X0.01 Mult" or
+    "Eaten!"; "Upgrade!" from Castle and Burnt Joker), a Purple Seal's "+1 Tarot", and the cards
+    destroyed rather than discarded (Trading Card's). The Hook's discard is recorded too, with
+    `hook` set.
+  - `Game.last_cash_out`: the rows of the cash-out screen as `G.FUNCS.evaluate_round` lists them
+    (state_events.lua:1135-1208): the blind's reward (none when a stake takes it away, as Red
+    Stake does the Small Blind's, or when Mr. Bones saved the run), the hands and discards left,
+    each joker's and tag's money, the interest, and their total, the Cash Out button's money.
+
+  Recording still changes nothing: the run, its snapshot and hash, the observations and the
+  masks are the same either way, and every run plays as in 1.1.0. In Rust:
+  `Game::last_discard`, `Game::last_cash_out`, `DiscardTrace` and `CashOutTrace`.
+
 ## [1.1.0] - 2026-11-30
 
 The observations, masks, action tables (action space 3) and snapshot schema are 1.0.0's. One rule

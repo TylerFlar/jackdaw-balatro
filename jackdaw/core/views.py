@@ -212,6 +212,122 @@ class Play:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class DiscardEvent:
+    """One thing a discard showed (:attr:`Game.last_discard
+    <jackdaw.core.Game.last_discard>`), in the game's order: for each discarded card, its
+    seal's message, each joker's, then the card destroyed if a joker asked for it."""
+
+    kind: str
+    """``joker`` (a joker's message), ``seal`` (a Purple Seal's Tarot) or ``destroyed`` (a
+    card destroyed rather than discarded: Trading Card)."""
+    card: int
+    """The card the message shows on (sort id): the joker (Blueprint or Brainstorm when one
+    copies it), the card with the seal, the card destroyed."""
+    target: int | None
+    """The discarded card a joker's message is about, when it's about one."""
+    dollars: float | None
+    """Money paid: "$3"."""
+    mult: float | None
+    """Mult the joker lost: Green Joker's "-1 Mult" (negative)."""
+    x_mult: float | None
+    """The joker's x mult now, "X1.5 Mult" (Hit the Road, Yorick), or what it lost, "-X0.01
+    Mult" (Ramen, negative)."""
+    note: str | None
+    """A message without a number: ``upgrade`` ("Upgrade!"), ``eaten`` ("Eaten!"),
+    ``plus_tarot`` ("+1 Tarot")."""
+    shattered: bool
+    """The destroyed card was a Glass Card."""
+
+    @classmethod
+    def from_json(cls, d: Mapping[str, Any]) -> DiscardEvent:
+        return cls(
+            kind=d["kind"],
+            card=d["card"],
+            target=d.get("target"),
+            dollars=d.get("dollars"),
+            mult=d.get("mult"),
+            x_mult=d.get("x_mult"),
+            note=d.get("note"),
+            shattered=bool(d.get("shattered", False)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Discard:
+    """What a discard showed, event by event (:attr:`Game.last_discard
+    <jackdaw.core.Game.last_discard>`)."""
+
+    cards: tuple[int, ...]
+    """The discarded cards (sort ids), in the order they go."""
+    hook: bool
+    """The Hook discarded them, as a hand was played."""
+    events: tuple[DiscardEvent, ...]
+
+    @classmethod
+    def from_json(cls, d: Mapping[str, Any]) -> Discard:
+        return cls(
+            cards=tuple(d["cards"]),
+            hook=bool(d["hook"]),
+            events=tuple(DiscardEvent.from_json(e) for e in d["events"]),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CashOutRow:
+    """One row of the cash-out screen (:attr:`Game.last_cash_out
+    <jackdaw.core.Game.last_cash_out>`)."""
+
+    kind: str
+    """``blind``, ``hands``, ``discards``, ``joker``, ``tag`` or ``interest``."""
+    dollars: float
+    blind: str | None
+    """``blind``: the blind's key."""
+    chips: float | None
+    """``blind``: the score it asked for."""
+    saved: bool
+    """``blind``: it wasn't beaten, and Mr. Bones saved the run (the row pays nothing)."""
+    count: float | None
+    """Hands or discards left; the multiples of $5 the interest pays on."""
+    per: float | None
+    """Money for each hand or discard left, or for each $5 held."""
+    max: float | None
+    """``interest``: the most it pays."""
+    card: int | None
+    """``joker``: the joker (sort id)."""
+    tag: str | None
+    """``tag``: the tag's key."""
+
+    @classmethod
+    def from_json(cls, d: Mapping[str, Any]) -> CashOutRow:
+        return cls(
+            kind=d["kind"],
+            dollars=d["dollars"],
+            blind=d.get("blind"),
+            chips=d.get("chips"),
+            saved=bool(d.get("saved", False)),
+            count=d.get("count"),
+            per=d.get("per"),
+            max=d.get("max"),
+            card=d.get("card"),
+            tag=d.get("tag"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CashOut:
+    """What a round pays, row by row, as the cash-out screen lists it (:attr:`Game.last_cash_out
+    <jackdaw.core.Game.last_cash_out>`)."""
+
+    rows: tuple[CashOutRow, ...]
+    total: float
+    """What the rows add up to: the Cash Out button's money."""
+
+    @classmethod
+    def from_json(cls, d: Mapping[str, Any]) -> CashOut:
+        return cls(rows=tuple(CashOutRow.from_json(r) for r in d["rows"]), total=d["total"])
+
+
 def hand_levels(d: Mapping[str, Any]) -> Mapping[str, HandLevel]:
     """The ``hands`` section as a read-only mapping by hand name."""
     return MappingProxyType(

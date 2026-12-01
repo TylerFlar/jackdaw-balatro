@@ -180,6 +180,56 @@ multiplied, `dollars` paid. It also carries the hand's chips and mult after it (
 Recording is off by default and changes nothing: the run, its snapshot and hash, the observations
 and the masks are the same either way.
 
+### What a discard did, and what a round pays
+
+With `record_scoring` on, a discard and a round's end are recorded too, for replays that show
+them as the game does:
+
+```python
+game.step(Discard(card_indices=(0,)))
+d = game.last_discard                  # a Discard; None after a step that discarded nothing
+for e in d.events:
+    print(e.kind, e.card, e.target, e.dollars, e.mult, e.x_mult, e.note)
+
+game.step(PlayHand(card_indices=(0, 1, 2, 3, 4)))   # the hand that beats the blind
+cash = game.last_cash_out              # a CashOut; None after a step that ended no round
+for r in cash.rows:
+    print(r.kind, r.dollars)
+print(cash.total)                      # what Cash Out pays
+```
+
+A `Discard` has the discarded `cards` (sort ids, in the order they go), `hook` (The Hook
+discarded them, as a hand was played: that step has a `last_play` too) and its `events`, in the
+order `G.FUNCS.discard_cards_from_highlighted` shows them: for each card, its seal's message,
+then each joker's, then the card destroyed if a joker asked for it.
+
+| `kind` | What happened |
+|---|---|
+| `joker` | a joker's message, on `card` (the joker, or the Blueprint or Brainstorm copying it), about `target` when it's about one discarded card |
+| `seal` | `card`'s Purple Seal made a Tarot ("+1 Tarot") |
+| `destroyed` | `card` was destroyed rather than discarded (Trading Card); a Glass Card `shattered` |
+
+A message is `dollars` ("$3": Trading Card, Mail-In Rebate, Faceless Joker), `mult` (Green
+Joker's "-1 Mult", negative), `x_mult` (the joker's x mult now, "X1.5 Mult": Hit the Road,
+Yorick; or what Ramen lost, "-X0.01 Mult", negative) or a `note`: `upgrade` ("Upgrade!": Castle,
+Burnt Joker, whose hand levels up), `eaten` ("Eaten!": Ramen) or `plus_tarot`.
+
+A `CashOut` has the `rows` of the cash-out screen, in its order (`G.FUNCS.evaluate_round`), and
+their `total`, the Cash Out button's money. Each `CashOutRow` has a `kind` and the `dollars` it
+pays:
+
+| `kind` | The row | Its fields |
+|---|---|---|
+| `blind` | the blind's reward: none on a stake that takes it away (Red Stake's Small Blind) | `blind` (its key), `chips` (the score it asked for), `saved` (Mr. Bones saved the run: it pays nothing) |
+| `hands` | each hand left | `count`, `per` |
+| `discards` | each discard left (Green Deck) | `count`, `per` |
+| `joker` | a joker's money (Golden Joker, Rocket, Cloud 9, Satellite, Delayed Gratification) | `card` |
+| `tag` | a tag's (Investment Tag) | `tag` |
+| `interest` | interest on the money held | `count` (the $5s it pays on), `per`, `max` (the most it pays) |
+
+`Game::last_discard` and `Game::last_cash_out` are the Rust side (`jackdaw_core::trace`), and
+`last_discard_json` and `last_cash_out_json` the native module's. Neither is in the player's view.
+
 ## What a player sees
 
 ```python
