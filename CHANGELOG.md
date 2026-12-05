@@ -6,6 +6,25 @@ a patch release only fixes them.
 
 ## Unreleased
 
+### Added
+
+- **`Game.replace_view` writes one section of the state back** (#88), the inverse of
+  `Game.view` ([api](docs/api.md#writing-a-section-back)). `replace_view(name, value)` is
+  `replace_state` of the snapshot with that section replaced (the same checks, the same runtime
+  kept, the same `state_hash` after), without the snapshot's round trip, so an edited copy costs
+  about what the section does: on a 42 KB snapshot, 4 µs for `current_round`, 11 µs for
+  `hands` and 66 µs for the hand, where the round trip took 1.9 ms. `replace_views({name:
+  value})` writes several at once, for edits that only hold together, such as a card moved from
+  the deck to the hand. The names are `view`'s: the snapshot's top-level keys, the areas and
+  `last_score`. `jackdaw.core.Game.view` is public now (plain data); the native module's `view`,
+  `replace_view` and `replace_views` give and take JSON text. In Rust: `Game::replace_views`,
+  `snapshot::replace_views`, and `Game::replace_state`, which moved there from the native module.
+
+### Changed
+
+- `replace_state`'s error for a snapshot at another phase names the path, as the snapshot's
+  other errors do: `snapshot: $.phase: the snapshot is at shop, the run at selecting_hand`.
+
 ## [1.2.0] - 2026-11-30
 
 The engine plays the same runs as 1.1.0, with the same observations, masks, action tables

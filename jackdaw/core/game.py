@@ -184,6 +184,30 @@ class Game:
         The live lockstep reconciles its shadow run this way (``jackdaw.bridge.live``)."""
         self._g.replace_state(json.dumps(_to_json(snapshot)))
 
+    def view(self, name: str) -> Any:
+        """One section of :meth:`to_dict`, without exporting the rest: a top-level key
+        (``"game"``, ``"hands"``, ``"current_round"``, ``"sets"``...), an area (``"hand"``,
+        ``"jokers"``, ``"deck"``...) or ``"last_score"`` (under ``sim``). Each is what the
+        snapshot holds there, except ``"tags"``: the tags' keys."""
+        return _from_json(json.loads(self._g.view(name)))
+
+    def replace_view(self, name: str, value: Any) -> None:
+        """Write one section back (``value`` as :meth:`view` gives it) and keep the rest:
+        :meth:`replace_state` of :meth:`to_dict` with that section replaced, with the same
+        checks and the same runtime kept, without the snapshot's round trip, so it costs about
+        what the section does. For what-if copies on a :meth:`clone`: the hand levels after a
+        Planet, the jokers' counters after a discard, a hand to score with
+        :meth:`preview_play`. Raises ``ValueError`` as :meth:`replace_state` does; the run is
+        then unchanged."""
+        self._g.replace_view(name, json.dumps(_to_json(value)))
+
+    def replace_views(self, views: Mapping[str, Any]) -> None:
+        """Write several sections back at once (``{name: value}``), as :meth:`replace_view`:
+        for edits that only hold together, such as a card moved from ``"deck"`` to ``"hand"``
+        (a card is in one area at a time). Two names that write the same part (an area and
+        ``"areas"``, ``"last_score"`` and ``"sim"``) are refused."""
+        self._g.replace_views({name: json.dumps(_to_json(value)) for name, value in views.items()})
+
     def scoring_cards(self, positions: Any) -> tuple[str, list[int]] | None:
         """What playing the hand cards at ``positions`` would score: ``(hand name, scoring
         positions)``, the scoring hand ``evaluate_play`` builds (the best hand's cards, every
@@ -347,11 +371,8 @@ class Game:
 
     # -- read-only views (jackdaw.core.views) -------------------------------------
 
-    def _view(self, name: str) -> Any:
-        return _from_json(json.loads(self._g.view(name)))
-
     def _cards(self, area: str) -> tuple[CardView, ...]:
-        return tuple(CardView.from_snapshot(c) for c in self._view(area))
+        return tuple(CardView.from_snapshot(c) for c in self.view(area))
 
     @property
     def hand(self) -> tuple[CardView, ...]:
@@ -396,23 +417,23 @@ class Game:
     @property
     def blind(self) -> BlindView | None:
         """The blind being played, or ``None`` before the first one."""
-        d = self._view("blind")
+        d = self.view("blind")
         return BlindView.from_snapshot(d) if d else None
 
     @property
     def hand_levels(self) -> Mapping[str, HandLevel]:
         """Each poker hand's level and base score, by name (``"Flush"``...)."""
-        return hand_levels(self._view("hands"))
+        return hand_levels(self.view("hands"))
 
     @property
     def tags(self) -> tuple[str, ...]:
         """The held tags' keys (``"tag_double"``...)."""
-        return tuple(self._view("tags"))
+        return tuple(self.view("tags"))
 
     @property
     def last_score(self) -> Score | None:
         """What the last play scored, or ``None`` before any play."""
-        d = self._view("last_score")
+        d = self.view("last_score")
         return Score.from_snapshot(d) if d else None
 
     @property

@@ -274,8 +274,8 @@ class Run:
         return self.game.to_dict()
 
     def view(self, name: str) -> Any:
-        """One section of the snapshot (``Game._view``): an area, ``blind``, ``hands``..."""
-        return self.game._view(name)
+        """One section of the snapshot (``Game.view``): an area, ``blind``, ``hands``..."""
+        return self.game.view(name)
 
     def cards(self, area: str) -> list[CardRef]:
         return [CardRef(self, c["sort_id"]) for c in self.view(area)]
