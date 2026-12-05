@@ -6,6 +6,13 @@ a patch release only fixes them.
 
 ## Unreleased
 
+## [1.3.0] - 2026-12-04
+
+The engine plays the same runs as 1.2.0, with the same observations, masks, action tables
+(action space 3), snapshots and state hashes: every run 1.2.0 plays, 1.3.0 plays the same way.
+What it adds is a way to write one section of the state back, so an edited copy of a run costs
+about what that section does rather than a whole snapshot's round trip.
+
 ### Added
 
 - **`Game.replace_view` writes one section of the state back** (#88), the inverse of
