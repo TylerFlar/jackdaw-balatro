@@ -95,7 +95,7 @@ fn seeded_run(rng: &mut Rng, n: usize) -> Game {
         challenge: None,
     };
     let mut game = Game::new_run(&spec).unwrap();
-    game.set_record_scoring(n % 2 == 0);
+    game.set_record_scoring(n.is_multiple_of(2));
     if n % 4 == 3 {
         return game;
     }
@@ -120,7 +120,7 @@ fn seeded_run(rng: &mut Rng, n: usize) -> Game {
         let key = AddKey::parse(rng.pick(&CONSUMABLES)).unwrap();
         game.debug_add(&AddSpec::new(key)).unwrap();
     }
-    if n % 3 != 0 {
+    if !n.is_multiple_of(3) {
         let boss = rng.pick(&BOSSES);
         game.apply_setup_op(&json!({"op": "force_boss", "key": boss}))
             .unwrap();
