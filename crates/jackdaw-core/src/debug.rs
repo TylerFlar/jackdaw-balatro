@@ -291,14 +291,7 @@ impl Game {
     /// were forced from the highlights (the other highlights stay), as `replace_state` of a
     /// snapshot with the flags cleared does. For an analysis board.
     pub fn debug_clear_forced_selection(&mut self) {
-        let was_forced: Vec<u32> = self
-            .gs
-            .areas
-            .hand()
-            .iter()
-            .filter(|c| c.ability.forced_selection)
-            .map(|c| c.sort_id)
-            .collect();
+        let was_forced = self.forced_cards();
         self.gs
             .areas
             .hand_mut()
@@ -358,49 +351,14 @@ impl Game {
             c.view_epoch = c.view_epoch.wrapping_add(1);
             c
         }));
-        let was_forced: Vec<u32> = hand
-            .iter()
-            .filter(|c| c.ability.forced_selection)
-            .map(|c| c.sort_id)
-            .collect();
+        let was_forced = self.forced_cards();
         // Empty the deck first: a card is in one area at a time.
         self.gs.areas.clear(AreaId::Deck);
         self.gs.areas.set(AreaId::Hand, new_hand);
         self.gs.areas.set(AreaId::Deck, new_deck);
         self.refresh_highlights(&was_forced);
-        for a in AreaId::PLAYING {
-            self.gs.areas.get_mut(a).for_each(|c| {
-                if c.ability.perma_debuff {
-                    c.debuff = true;
-                }
-            });
-        }
-        self.update_cards();
+        self.load_card_passes();
         Ok(())
-    }
-
-    /// The hand's highlights after an analysis edit, as `replace_state` recomputes them: a
-    /// highlighted card stays if it is still in the hand, unless it was forced (Cerulean
-    /// Bell's card, `was_forced`) and no longer is; every forced hand card is highlighted.
-    fn refresh_highlights(&mut self, was_forced: &[u32]) {
-        let hand = self.gs.areas.hand();
-        let mut highlighted: Vec<u32> = self
-            .rt
-            .highlighted
-            .iter()
-            .copied()
-            .filter(|&id| {
-                hand.iter()
-                    .find(|c| c.sort_id == id)
-                    .is_some_and(|c| c.ability.forced_selection || !was_forced.contains(&id))
-            })
-            .collect();
-        for c in hand {
-            if c.ability.forced_selection && !highlighted.contains(&c.sort_id) {
-                highlighted.push(c.sort_id);
-            }
-        }
-        self.rt.highlighted = highlighted;
     }
 
     /// `set {shop: true}` (set.lua:170-189): `G.shop:remove()` takes the shop's cards (their

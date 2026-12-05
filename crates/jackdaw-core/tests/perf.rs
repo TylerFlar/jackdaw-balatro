@@ -107,6 +107,20 @@ fn timings() {
         3.0,
     );
 
+    // An edited copy: a section written back, against the whole snapshot loaded.
+    let snap = jokers.snapshot();
+    let mut edited = jokers.clone();
+    let us = mean_us(2_000, || edited.replace_state(&snap).unwrap());
+    println!("{:<34} {us:>8.3} us   (no target)", "replace_state");
+    for name in ["hands", "current_round", "jokers", "hand"] {
+        let section = jackdaw_core::snapshot::view(&jokers.gs, name).unwrap();
+        let us = mean_us(20_000, || {
+            edited.replace_views(&[(name, &section)]).unwrap()
+        });
+        let label = format!("replace_views {name}");
+        println!("{label:<34} {us:>8.3} us   (no target)");
+    }
+
     // Win the blind with the next hand, then cash out into the shop.
     let mut winning = round.clone();
     winning.debug_set(SetField::Chips(1e12));
