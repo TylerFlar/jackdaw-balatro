@@ -19,7 +19,7 @@ use jackdaw_core::area::AreaId;
 use jackdaw_env::mask::ActionMask;
 use jackdaw_env::observation::{Encoder, Observation};
 use pyo3::prelude::*;
-use pyo3::types::PyByteArray;
+use pyo3::types::{PyByteArray, PyDict};
 
 mod bot;
 
@@ -103,6 +103,11 @@ fn game_from_snapshot(text: &str) -> PyResult<jackdaw_core::game::Game> {
     jackdaw_core::game::Game::from_snapshot(&value).map_err(value_error)
 }
 
+/// A section of a snapshot (JSON text) to write back, as `view(name)` gives it.
+fn view_json(name: &str, text: &str) -> PyResult<serde_json::Value> {
+    serde_json::from_str(text).map_err(|e| value_error(format!("view {name:?}: bad JSON: {e}")))
+}
+
 /// A refused step as the Python exception for it.
 fn step_error(e: jackdaw_core::game::StepError) -> PyErr {
     use jackdaw_core::game::StepError;
@@ -176,54 +181,38 @@ impl Game {
     /// (`jackdaw.bridge.live`) copies values the live game reports into its shadow run this
     /// way; `from_snapshot` would restart that memo (as `load` does).
     fn replace_state(&mut self, text: &str) -> PyResult<()> {
-        let mut fresh = game_from_snapshot(text)?;
-        let old = &self.inner;
-        if fresh.gs.phase != old.gs.phase {
-            return Err(value_error(format!(
-                "replace_state: the snapshot is at {}, the run at {}",
-                fresh.gs.phase.name(),
-                old.gs.phase.name()
-            )));
+        let value: serde_json::Value = serde_json::from_str(text)
+            .map_err(|e| value_error(format!("snapshot: bad JSON: {e}")))?;
+        self.inner.replace_state(&value).map_err(value_error)
+    }
+
+    /// Write one section of the snapshot back (JSON text, as `view(name)` gives it) and keep
+    /// the rest: `replace_state` of the snapshot with that section replaced, with the same
+    /// checks, the same runtime kept and the same state after, without the snapshot's round
+    /// trip, so it costs about what the section does. The sections not written also keep what
+    /// a snapshot doesn't hold (a card's view epoch and shake). `ValueError` as
+    /// `replace_state`; the run is then unchanged.
+    fn replace_view(&mut self, name: &str, text: &str) -> PyResult<()> {
+        let value = view_json(name, text)?;
+        self.inner
+            .replace_views(&[(name, &value)])
+            .map_err(value_error)
+    }
+
+    /// Several sections at once (`{name: JSON text}`), as `replace_view`: for edits that only
+    /// hold together, such as a card moved from `"deck"` to `"hand"`. Two names that write
+    /// the same part (an area and `"areas"`, `"last_score"` and `"sim"`) are refused.
+    fn replace_views(&mut self, views: &Bound<'_, PyDict>) -> PyResult<()> {
+        let mut parsed = Vec::with_capacity(views.len());
+        for (name, text) in views.iter() {
+            let name: String = name.extract()?;
+            let text: String = text.extract()?;
+            let value = view_json(&name, &text)?;
+            parsed.push((name, value));
         }
-        let was_forced = |id: u32| {
-            old.gs
-                .areas
-                .hand()
-                .iter()
-                .any(|c| c.sort_id == id && c.ability.forced_selection)
-        };
-        let hand = fresh.gs.areas.hand();
-        let mut highlighted: Vec<u32> = old
-            .rt
-            .highlighted
-            .iter()
-            .copied()
-            .filter(|&id| {
-                hand.iter()
-                    .find(|c| c.sort_id == id)
-                    .is_some_and(|c| c.ability.forced_selection || !was_forced(id))
-            })
-            .collect();
-        for c in hand {
-            if c.ability.forced_selection && !highlighted.contains(&c.sort_id) {
-                highlighted.push(c.sort_id);
-            }
-        }
-        let mut rt = old.rt.clone();
-        rt.highlighted = highlighted;
-        let trace = jackdaw_core::trace::ScoreTrace {
-            enabled: old.trace.enabled,
-            ..Default::default()
-        };
-        // The roll bound is the run's mode, not the snapshot's (which carries none).
-        fresh.set_roll_bound(old.roll_bound());
-        // `from_state` already ran a frame of `Card:update` on the new cards.
-        self.inner = jackdaw_core::game::Game {
-            gs: fresh.gs,
-            rt,
-            trace,
-        };
-        Ok(())
+        let views: Vec<(&str, &serde_json::Value)> =
+            parsed.iter().map(|(name, v)| (name.as_str(), v)).collect();
+        self.inner.replace_views(&views).map_err(value_error)
     }
 
     /// The poker hand the hand cards at ``positions`` make and the hand positions of the cards

@@ -236,17 +236,22 @@ impl Game {
             rt,
             trace: ScoreTrace::default(),
         };
-        // Card:update's perma_debuff line (card.lua:4158), for a snapshot that was edited:
-        // the engine itself never leaves such a card undebuffed (`update_cards`).
+        game.load_card_passes();
+        game
+    }
+
+    /// A snapshot load's passes over the cards: `Card:update`'s perma_debuff line
+    /// (card.lua:4158), for a snapshot that was edited (the engine itself never leaves such a
+    /// card undebuffed, `update_cards`), then a frame of `Card:update`.
+    pub(crate) fn load_card_passes(&mut self) {
         for a in AreaId::PLAYING {
-            game.gs.areas.get_mut(a).for_each(|c| {
+            self.gs.areas.get_mut(a).for_each(|c| {
                 if c.ability.perma_debuff {
                     c.debuff = true;
                 }
             });
         }
-        game.update_cards();
-        game
+        self.update_cards();
     }
 
     pub fn from_snapshot(v: &Value) -> Result<Game, SnapshotError> {
@@ -260,6 +265,91 @@ impl Game {
             "snapshot while events are pending"
         );
         snapshot::export(&self.gs)
+    }
+
+    /// Replace the run's state with a snapshot at the same decision point, keeping the runtime
+    /// a snapshot doesn't carry: the card-area memo BalatroBot's view reads (the deck's limit,
+    /// the shop's voucher slots, a removed shop's areas) and the hand's highlights, except that
+    /// Cerulean Bell's forced cards follow the snapshot. The run's modes stay too: whether it
+    /// records scoring (the recorded step is cleared), and its roll bound. The live lockstep
+    /// (`jackdaw.bridge.live`) copies values the live game reports into its shadow run this
+    /// way; [`Game::from_snapshot`] would restart that memo (as `load` does). On an error the
+    /// run is unchanged.
+    pub fn replace_state(&mut self, v: &Value) -> Result<(), SnapshotError> {
+        // `from_state` runs the load's card passes on the new cards.
+        let fresh = Game::from_snapshot(v)?;
+        snapshot::same_phase(fresh.gs.phase, self.gs.phase)?;
+        let was_forced = self.forced_cards();
+        let bound = self.roll_bound();
+        self.gs = fresh.gs;
+        self.set_roll_bound(bound);
+        self.keep_runtime(&was_forced);
+        Ok(())
+    }
+
+    /// [`Game::replace_state`] of the snapshot with the sections `views` names written back
+    /// ([`snapshot::replace_views`]: each named and given as [`snapshot::view`] gives it),
+    /// without the snapshot's round trip: the same checks, the same runtime kept, and the same
+    /// snapshot after. It costs about what the sections written do. The sections not written
+    /// also keep what a snapshot doesn't hold, which `replace_state` starts over (a card's
+    /// view epoch and shake). On an error the run is unchanged.
+    pub fn replace_views(&mut self, views: &[(&str, &Value)]) -> Result<(), SnapshotError> {
+        let was_forced = self.forced_cards();
+        snapshot::replace_views(&mut self.gs, views)?;
+        // The load's card passes, as `from_state` runs them for `replace_state`, which keeps
+        // the run's deck limit: the frame of `Card:update` here doesn't move it.
+        let deck_limit = self.rt.areas.deck_limit;
+        self.load_card_passes();
+        self.rt.areas.deck_limit = deck_limit;
+        self.keep_runtime(&was_forced);
+        Ok(())
+    }
+
+    /// The hand's cards that Cerulean Bell forces, by sort id.
+    pub(crate) fn forced_cards(&self) -> Vec<u32> {
+        self.gs
+            .areas
+            .hand()
+            .iter()
+            .filter(|c| c.ability.forced_selection)
+            .map(|c| c.sort_id)
+            .collect()
+    }
+
+    /// What `replace_state` keeps of the runtime around a new state: the highlights follow
+    /// the hand ([`Game::refresh_highlights`]) and the recorded step is cleared, its recording
+    /// mode kept.
+    fn keep_runtime(&mut self, was_forced: &[u32]) {
+        self.refresh_highlights(was_forced);
+        self.trace = ScoreTrace {
+            enabled: self.trace.enabled,
+            ..Default::default()
+        };
+    }
+
+    /// The hand's highlights after the hand changed outside a step, as `replace_state`
+    /// recomputes them: a highlighted card stays if it is still in the hand, unless it was
+    /// forced (Cerulean Bell's card, `was_forced`) and no longer is; every forced hand card is
+    /// highlighted.
+    pub(crate) fn refresh_highlights(&mut self, was_forced: &[u32]) {
+        let hand = self.gs.areas.hand();
+        let mut highlighted: Vec<u32> = self
+            .rt
+            .highlighted
+            .iter()
+            .copied()
+            .filter(|&id| {
+                hand.iter()
+                    .find(|c| c.sort_id == id)
+                    .is_some_and(|c| c.ability.forced_selection || !was_forced.contains(&id))
+            })
+            .collect();
+        for c in hand {
+            if c.ability.forced_selection && !highlighted.contains(&c.sort_id) {
+                highlighted.push(c.sort_id);
+            }
+        }
+        self.rt.highlighted = highlighted;
     }
 
     /// Queue an event (`G.E_MANAGER:add_event`).

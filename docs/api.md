@@ -139,6 +139,43 @@ Each gives the same `state_hash`, the same highlights and the same result for ev
 `replace_state` of the edited `to_dict()`, without the snapshot's round trip. Like `debug_set`,
 they write state no player action reaches: use them on a copy.
 
+### Writing a section back
+
+For any other edit, read the section you change with `view(name)` and write it back with
+`replace_view(name, value)`:
+
+```python
+branch = game.clone()
+levels = branch.view("hands")              # the hand levels, as to_dict()["hands"] holds them
+levels["Flush"]["level"] += 1              # a Jupiter: Flush levels up
+levels["Flush"]["chips"] += 15
+levels["Flush"]["mult"] += 2
+branch.replace_view("hands", levels)
+score = branch.preview_play((0, 1, 2, 3, 4))
+```
+
+`view(name)` is one section of `to_dict()`, read without exporting the rest: a top-level key of the
+snapshot (`"game"`, `"hands"`, `"current_round"`, `"sets"`...), an area (`"hand"`, `"jokers"`,
+`"deck"`...) or `"last_score"` (under `sim`). `"tags"` gives the tags' keys.
+
+`replace_view(name, value)` is `replace_state` of `to_dict()` with that section replaced: the same
+checks, the same runtime kept (the highlights, `record_scoring` and `roll_bound`) and the same
+`state_hash` after, without the snapshot's round trip. So it costs about what the section does:
+a few microseconds for `current_round`, about ten for `hands`, tens for the jokers or the hand,
+where the round trip takes a millisecond or two. The sections it doesn't write keep even what a
+snapshot doesn't hold, which `replace_state` starts over (a card's id in the player's view, its
+shake).
+
+`replace_views({name: value, ...})` writes several sections at once, for edits that only hold
+together: a card moved from the deck to the hand leaves `"deck"` and enters `"hand"` in one call,
+since a card is in one area at a time. Two names that write the same part (an area and
+`"areas"`, `"last_score"` and `"sim"`) are refused, the phase can't change, and on an error
+(`ValueError`, as `replace_state` raises) the run is unchanged.
+
+The native module's `Game.view(name)`, `Game.replace_view(name, text)` and
+`Game.replace_views({name: text})` give and take JSON text, without the conversion to Python
+values.
+
 ## How a hand scored
 
 ```python
@@ -446,6 +483,9 @@ The additions go through the same operations as BalatroBot's debug commands `add
   keeping what a snapshot doesn't carry (the card-area settings BalatroBot's view reports, the
   hand's highlights, and the modes `record_scoring` and `roll_bound`). The live lockstep uses
   it to copy live values into its shadow run.
+- `view(name)` reads one section of the snapshot without exporting the rest, and
+  `replace_view(name, value)` writes one back: `replace_state` of the snapshot with that section
+  replaced, without the round trip ([Writing a section back](#writing-a-section-back)).
 
 ## BalatroBot
 
